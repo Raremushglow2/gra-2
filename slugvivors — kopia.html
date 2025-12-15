@@ -1,0 +1,4991 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Konkurs strzelania slugami(slugvivors)</title>
+<style>
+  html,body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(180deg,#46e283,#2fb26a);
+  font-family:'Segoe UI',system-ui,Arial;
+  color:#eefdf0;
+}
+
+/* Pozwala przewijać, gdy panel jest wysoki */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: rgba(0,0,0,.55);
+  overflow-y: auto;           /* ✅ umożliwia przewijanie */
+  place-items: start center;  /* panel zaczyna się od góry */
+  padding: 40px 0;            /* odstęp od krawędzi */
+}
+
+.overlay.show {
+  display: grid !important;
+}
+
+.panel {
+  width: min(720px, 92vw);
+  background: rgba(0,0,0,.65);
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 16px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  text-align: center;
+}
+
+    .choices{display:grid;gap:10px;}
+  .choice,.btn{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);color:#eefdf0;padding:10px 12px;border-radius:12px;font-weight:800;text-align:center;cursor:pointer;}
+  .choice:hover,.btn:hover{border-color:#d9ffe6;}
+  /* Slots */
+  .slots{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;display:grid;grid-auto-flow:column;gap:8px;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:8px;backdrop-filter:blur(2px);}
+  .slot{width:58px;height:58px;border:2px solid rgba(255,255,255,.25);border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,.08);position:relative;overflow:hidden;cursor:pointer;}
+  .slot.locked{opacity:.35;filter:grayscale(1);cursor:default;}
+  .slot.active{outline:2px solid #d9ffe6;}
+  .slot img{max-width:90%;max-height:90%;}
+  .slot .num{position:absolute;right:4px;bottom:2px;font-size:11px;background:rgba(0,0,0,.55);padding:0 4px;border-radius:6px;}
+  .cdOverlay{position:absolute;inset:0;background:rgba(0,0,0,0.55);pointer-events:none;}
+  .cdBar{position:absolute;left:0;bottom:0;height:6px;background:#aaffaa;width:0%;transition:width 0.1s linear;}
+  /* HUD top */
+  .hud{position:absolute;left:0;right:0;top:8px;display:grid;place-items:center;pointer-events:none;}
+  .hud .box{pointer-events:auto;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:6px 12px;font-weight:800;}
+  /* Reward slot-choose grid */
+  .slotpick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;}
+  .slotbtn{padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);cursor:pointer;}
+  .slotbtn.locked{opacity:.35;filter:grayscale(1);cursor:default;}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- HUD -->
+<div class="hud">
+  <div class="box">
+    HP: <span id="hp">100/100</span> |
+    Poziom: <span id="lvl">1</span> |
+    Wrogowie: <span id="rem">0</span>
+    <button id="skipBtn" style="margin-left:10px;padding:2px 6px;font-size:12px;">⏭ Skip Fala</button>
+  </div>
+</div>
+
+
+<!-- Slots -->
+<div id="slotBar" class="slots" style="display:none;"></div>
+
+<!-- Menu wyboru postaci -->
+<div id="menu" class="overlay show">
+  <div class="panel">
+    <h2>Wybierz postać</h2>
+    <button id="pickDefault" class="choice">
+      <img src="strzelec.png" alt="" style="width:120px;border-radius:8px;display:block;margin:0 auto 6px;">
+      Zwykły Strzelec
+      <br><small>HP 100 • Szybkość 10 • 2 sloty • start: 1× NormalSlug</small>
+    </button>
+<button id="pickFourSlotHero" class="choice">
+  <img src="handlarz.png" alt="" style="width:120px;border-radius:8px;display:block;margin:0 auto 6px;">
+ Handlarz
+  <br><small>HP 80 • Szybkość 10 • 4 sloty • start: Normal + Fast</small>
+</button>
+<button id="pickMedic" class="choice">
+  <img src="medyk.png" alt="" style="width:120px;border-radius:8px;display:block;margin:0 auto 6px;">
+  Medyk
+  <br><small>HP 90 • 2× HealSlug • Leczenie po rundzie: 20 HP</small>
+</button>
+<button id="pickFlashHero" class="choice">
+  <img src="Oświetlacz.png" alt="" style="width:120px;border-radius:8px;display:block;margin:0 auto 6px;">
+  Oświetlacz
+  <br><small>2× FlashSlug • inne slugi -3 dmg • krótszy efekt błysku</small>
+</button>
+
+
+<button id="pickShockHero" class="choice">
+  <img src="shocker.png" alt="" style="width:120px;border-radius:8px;display:block;margin:0 auto 6px;">
+  Shock Specjalista
+  <br><small>HP 100 • Szybkość 10 • 2 sloty • start: 1× ShockSlug<br>• inne slugi: -5 dmg</small>
+</button>
+
+    <button id="btnReady" class="btn" style="display:none;">Gotowy</button>
+  </div>
+</div>
+
+<!-- Nagrody -->
+<div id="rewards" class="overlay">
+  <div class="panel">
+    <h3>Wybierz nagrodę</h3>
+    <div id="rewardChoices" class="choices"></div>
+  </div>
+</div>
+
+<!-- Wybór slotu dla nowego sluga -->
+<div id="slotChoose" class="overlay">
+  <div class="panel">
+    <h3>Wybierz slot na nowego sluga</h3>
+    <div id="slotList" class="slotpick"></div>
+  </div>
+</div>
+
+<!-- Koniec gry / Przegrana -->
+<div id="endOverlay" class="overlay">
+  <div class="panel">
+    <h2 id="endMsg">Koniec</h2>
+    <button id="btnRestart" class="btn">Restart</button>
+  </div>
+</div>
+<div id="flashScreen" style="
+  position:fixed; inset:0;
+  background:white;
+  opacity:0;
+  pointer-events:none;
+  transition:opacity 0.3s linear;
+"></div>
+
+<script>
+const canvas = document.getElementById('game');
+const g = canvas.getContext('2d');
+function resize(){ canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize); resize();
+
+// UI
+const ui = {
+  hp: document.getElementById('hp'), lvl: document.getElementById('lvl'), rem: document.getElementById('rem'),
+  menu: document.getElementById('menu'),
+  pickDefault: document.getElementById('pickDefault'),
+  pickShockHero: document.getElementById('pickShockHero'), // ← DODAJ TO
+
+
+  btnReady: document.getElementById('btnReady'),
+  slotBar: document.getElementById('slotBar'),
+  rewards: document.getElementById('rewards'), rewardChoices: document.getElementById('rewardChoices'),
+  slotChoose: document.getElementById('slotChoose'), slotList: document.getElementById('slotList'),
+  end: document.getElementById('endOverlay'), endMsg: document.getElementById('endMsg'), btnRestart: document.getElementById('btnRestart'),
+};
+
+
+// Assets
+const imgPlayer = new Image(); imgPlayer.src = 'strzelec.png';
+const imgEnemy  = new Image(); imgEnemy.src  = 'wróg.png';
+const imgSlugIcon = new Image(); imgSlugIcon.src = 'normalslug.png';
+const imgSlugFly  = new Image(); imgSlugFly.src  = 'normalslugtransform.png';
+const imgArrowSlug = new Image(); imgArrowSlug.src = 'arrowslug.png';
+const imgArrowSlugFly = new Image(); imgArrowSlugFly.src = 'arrowslugtransform.png';
+const imgHealSlug = new Image(); imgHealSlug.src = 'healslug.png';
+const imgHealSlugFly = new Image(); imgHealSlugFly.src = 'healslugtransform.png';
+const imgEnemyArrow = new Image(); imgEnemyArrow.src = 'wróg2.png';
+const imgFastSlug = new Image(); imgFastSlug.src = 'fastslug.png';
+const imgFastSlugFly = new Image(); imgFastSlugFly.src = 'fastslugtransform.png';
+const imgShockSlug = new Image(); imgShockSlug.src = 'shockslug.png';
+const imgShockSlugFly = new Image(); imgShockSlugFly.src = 'shockslugtransform.png';
+const imgSlowSlug = new Image(); imgSlowSlug.src = 'punpurinslug.png';
+const imgSlowSlugFly = new Image(); imgSlowSlugFly.src = 'punpurinslugtransform.png';
+const imgWebSlug = new Image(); imgWebSlug.src = 'webslug.png';
+const imgWebSlugFly = new Image(); imgWebSlugFly.src = 'webslugtransform.png';
+const imgSwiftSlug = new Image(); imgSwiftSlug.src = 'swiftslug.png';
+const imgSwiftSlugFly = new Image(); imgSwiftSlugFly.src = 'swiftslugtransform.png';
+const imgFrostSlug = new Image(); imgFrostSlug.src = 'frostslug.png';
+const imgFrostSlugFly = new Image(); imgFrostSlugFly.src = 'frostslugtransform.png';
+const imgStichSlug = new Image(); imgStichSlug.src = 'stichslug.png';
+const imgStichSlugFly = new Image(); imgStichSlugFly.src = 'stichslugtransform.png';
+const imgBlastSlug = new Image();
+imgBlastSlug.src = 'blastslug.png';
+const imgBubbleSlug = new Image();
+imgBubbleSlug.src = 'bubbleslug.png';
+const imgRhinoSlug = new Image();
+imgRhinoSlug.src = 'rhinoslug.png';
+const imgHerbSlug = new Image();
+imgHerbSlug.src = 'herbslug.png';
+const imgMagnetSlug = new Image();
+imgMagnetSlug.src = 'magnetslug.png';
+const imgGummySlug = new Image();
+imgGummySlug.src = 'gummyslug.png';
+const imgPortalSlug = new Image();
+imgPortalSlug.src = 'portalslug.png';
+const imgSpikeSlug = new Image();
+imgSpikeSlug.src = 'spikeslug.png';
+const imgFlashSlug = new Image();
+imgFlashSlug.src = 'flashslug.png';
+const imgToxicSlug = new Image();
+imgToxicSlug.src = 'toxicslug.png';
+const imgTriSlug = new Image();
+imgTriSlug.src = 'trislug.png';
+const imgFlameSlug = new Image();
+imgFlameSlug.src = 'flameslug.png';
+const imgFireElemental = new Image();
+imgFireElemental.src = 'fireelemental.png';
+const imgDefEnemy = new Image();
+imgDefEnemy.src = 'defenemy.png';
+const imgTriSlugFly = new Image();
+imgTriSlugFly.src = "trislugtransform.png";
+const imgWaterLegend = new Image();
+imgWaterLegend.src = 'waterelemental.png';  // twój stojący obrazek
+
+const imgWaterLegendFly = new Image();
+imgWaterLegendFly.src = 'waterelementaltransform.png'; // twój latający slug
+
+
+const imgFireElementalFly = new Image();
+imgFireElementalFly.src = 'fireelementaltransform.png';
+
+const imgFlameSlugFly = new Image();
+imgFlameSlugFly.src = 'flameslugtransform.png';
+const imgHydroSlug = new Image();
+imgHydroSlug.src = 'hydroslug.png';
+
+const imgHydroSlugFly = new Image();
+imgHydroSlugFly.src = 'hydroslugtransform.png';
+
+
+const imgBoss2 = new Image();
+imgBoss2.src = 'boss2.png';
+
+const imgToxicSlugFly = new Image();
+imgToxicSlugFly.src = 'toxicslugtransform.png';
+
+const imgFlashSlugFly = new Image();
+imgFlashSlugFly.src = 'flashslugtransform.png';
+
+const imgSpikeSlugFly = new Image();
+imgSpikeSlugFly.src = 'spikeslugtransform.png';
+
+const imgPortalSlugFly = new Image();
+imgPortalSlugFly.src = 'portalslugtransform.png';
+
+const imgGummySlugFly = new Image();
+imgGummySlugFly.src = 'gummyslugtransform.png';
+
+const imgMagnetSlugFly = new Image();
+imgMagnetSlugFly.src = 'magnetslugtransform.png';
+
+const imgHerbSlugFly = new Image();
+imgHerbSlugFly.src = 'herbslugtransform.png';
+const imgShadowSlug = new Image();
+imgShadowSlug.src = 'shadowslug.png';
+const imgFlamer = new Image();
+imgFlamer.src = 'flameenemy.png';
+
+const imgShadowSlugFly = new Image();
+imgShadowSlugFly.src = 'shadowslugtransform.png';
+const imgChargeSlug = new Image();
+imgChargeSlug.src = 'chargeslug.png';
+
+const imgChargeSlugFly = new Image();
+imgChargeSlugFly.src = 'chargeslugtransform.png';
+
+const imgRhinoSlugFly = new Image();
+imgRhinoSlugFly.src = 'rhinoslugtransform.png';
+const imgEnemySword = new Image();
+imgEnemySword.src = 'enemysword.png';
+const imgGasSlug = new Image();
+imgGasSlug.src = 'gasslug.png';
+const imgVisionSlug = new Image();
+imgVisionSlug.src = 'visionslug.png';
+const imgMineSlug = new Image();
+imgMineSlug.src = "mineslug.png";
+const imgMineSlugFly = new Image();
+imgMineSlugFly.src = "mineslugtransform.png";
+const imgLifeSlug = new Image();
+imgLifeSlug.src = 'lifeslug.png';
+const imgFloraSlug = new Image();
+imgFloraSlug.src = "floraelemental.png";
+
+const imgFloraSlugFly = new Image();
+imgFloraSlugFly.src = "floraelementaltransform.png";
+
+const imgLifeSlugFly = new Image();
+imgLifeSlugFly.src = 'lifeslugtransform.png';
+
+const imgMine = new Image();
+imgMine.src = "mine.png";
+
+const imgVisionSlugFly = new Image();
+imgVisionSlugFly.src = 'visionslugtransform.png';
+
+const imgGasSlugFly = new Image();
+imgGasSlugFly.src = 'gasslugtransform.png';
+
+const imgBubbleSlugFly = new Image();
+imgBubbleSlugFly.src = 'bubbleslugtransform.png';
+
+const imgBlastSlugFly = new Image();
+imgBlastSlugFly.src = 'blastslugtransform.png';
+
+// --- Nowy wróg: ShockEnemy ---
+const imgEnemyShock = new Image(); 
+imgEnemyShock.src = 'wrógshock.png';
+const imgBoss = new Image();
+imgBoss.src = 'boss1.png';
+const flashScreen = document.getElementById('flashScreen');
+
+
+let currentPlayerImg = imgPlayer;
+
+
+
+// Config
+const CFG = {
+  world: { w: 3000, h: 2200 },
+  player: { hp: 100, speed: 10*28, r: 20 },
+  enemy:  { hp: 50, speed: 160, r: 20, fireEvery: 15, bulletSpeed: 900, dmg: 10 },
+  slug:   { dmg: 15, speed: 700, life: 3.5, size: 100 },
+
+  cdMin: 3.5,
+  waves: [1,2,3,3,4,4,4,5,6,1],
+
+  // dodajemy 7. poziom
+  meleeEnemy: {
+    hp: 35,
+    speed: 150,  // połowa prędkości normalnego wroga
+    r: 24,
+    dmg: 3,
+    hitCooldown: 4
+  },
+
+  boss: {
+    hp: 200,
+    speed: 120,
+    r: 22,
+    fireEvery: 15,
+    dmg: 15
+  },
+
+  // nowy typ wroga, który strzela ArrowSlugami
+  enemyArrow: { 
+    hp: 80, 
+    speed: 140, 
+    r: 22, 
+    fireEvery: 10,
+    bulletSpeed: 700 * 1.5,
+    dmg: 10
+  }
+};
+const floraTypes = [
+    'Heal',
+    'Slow',
+    'Herb',
+    'Toxic',
+    'Gas',
+    'Life'
+];
+
+
+
+// State
+const S = {
+  running:false, time:0, last:0,
+  level:1, enemies:[], bullets:[],
+  player:null,
+  mouse:{x:0,y:0,screenX:0,screenY:0,left:false}, keys:new Set(), cam:{x:0,y:0},
+  between:false, gameOver:false, won:false,
+  // slots
+  maxSlots:10, slots:2, activeSlot:0, inventory:[], // {type:'Normal', cd, cdMax}
+
+  invulnerable: 0,     // ← DODANE tu
+};
+S.fireTrail = [];
+S.gasClouds = [];
+S.fireBoost = false;
+S.fireBoostDmg = 1.2;
+S.fireBoostSpeed = 1.2;
+S.fireElementalTrail = [];
+S.waterBoost = false;
+S.waterBoostDmg = 1.2;      // +20% dmg dla slugów wody
+S.waterBoostSpeed = 1.2;    // +20% prędkości
+S.dashReady = false;
+S.dashCooldown = 0;
+S.dashCooldownMax = 10;
+S.dashActive = false;
+S.dashTimer = 0;
+S.hasDash = false;
+S.mines = [];
+S.explosions = [];
+S.slugBonus = 0;
+S.floraBoost = false;
+
+
+S.shockRetaliation = 0; // procent szans (np. 0.05 albo 0.10)
+
+// Menu
+let selectedCharacter = null;
+ui.pickDefault.onclick = ()=>{ selectedCharacter = 'Zwykły Strzelec'; ui.btnReady.style.display='inline-block'; };
+ui.pickShockHero.onclick = ()=>{ selectedCharacter = 'Shock Specjalista'; ui.btnReady.style.display='inline-block'; };
+ui.pickFourSlotHero = document.getElementById('pickFourSlotHero');
+ui.pickMedic = document.getElementById('pickMedic');
+ui.pickFlashHero = document.getElementById('pickFlashHero');
+
+ui.pickFourSlotHero.onclick = () => {
+    selectedCharacter = 'FourSlotHero';
+    ui.btnReady.style.display = 'inline-block';
+};
+
+ui.btnReady.onclick = ()=>{
+  if(!selectedCharacter) return;
+
+  if (selectedCharacter === 'Shock Specjalista') startWithShockCharacter();
+else if (selectedCharacter === 'FourSlotHero') startWithFourSlotHero();
+else if (selectedCharacter === 'Medic') startWithMedicCharacter();
+else if (selectedCharacter === 'FlashHero') startWithFlashHero();
+
+else startWithDefaultCharacter();
+
+
+  ui.menu.classList.remove('show');
+  ui.slotBar.style.display = 'grid';
+  startWave(1);
+};
+ui.pickMedic.onclick = () => {
+    selectedCharacter = 'Medic';
+    ui.btnReady.style.display = 'inline-block';
+};
+ui.pickFlashHero.onclick = () => {
+    selectedCharacter = 'FlashHero';
+    ui.btnReady.style.display = 'inline-block';
+};
+
+ui.skipBtn = document.getElementById('skipBtn');
+
+
+ui.btnRestart.onclick = ()=>{ location.reload(); };
+// ✅ KROK 3 — przycisk Skip Fala
+ui.skipBtn.onclick = () => {
+  if (!S.running || S.between) return;
+  // usuń wszystkich wrogów — jakby fala się skończyła
+  S.enemies = [];
+  updateHUD();
+  showRewards(); // pokaż ekran nagród
+};
+
+function startWithDefaultCharacter(){
+  currentPlayerImg = imgPlayer; // ← Używaj standardowego obrazka
+  S.player = { 
+    x: CFG.world.w/2, 
+    y: CFG.world.h/2, 
+    r: CFG.player.r, 
+    hp: CFG.player.hp, 
+    maxHp: CFG.player.hp, 
+    speed: CFG.player.speed 
+  };
+  S.inventory = new Array(S.maxSlots).fill(null);
+  S.inventory[0] = { type:'Normal', cd:0, cdMax:10 };
+  S.slots = 2;
+  S.activeSlot = 0;
+  renderSlots();
+  updateHUD();
+}
+
+function startWave(n){
+S.mines = [];
+
+  S.level = n;
+if (n === 20) S.boss20Started = false;
+
+  S.enemies.length = 0;
+  S.bullets.length = 0;
+
+  switch(n) {
+    case 1: S.enemies.push(spawnEnemy('melee')); break;
+    case 2:
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 3:
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('melee'));
+      break;
+    case 4:
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 5:
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 6:
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('arrow'));
+      break;
+    case 7:
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      break;
+    case 8:
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 9:
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 10:
+      S.enemies.push(spawnEnemy('boss'));
+      break;
+    case 11:
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('shock'));
+      break;
+    case 12:
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      break;
+    case 13:
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('arrow'));
+      break;
+    case 14:
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 15:
+      S.enemies.push(spawnEnemy('boss'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      break;
+    case 16:
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('melee'));
+      break;
+    case 17:
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('shock'));
+S.enemies.push(spawnEnemy('def'));
+
+      break;
+    case 18:
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+S.enemies.push(spawnEnemy('def'));
+S.enemies.push(spawnEnemy('flamer'));
+
+
+      break;
+    case 19:
+      S.enemies.push(spawnEnemy('melee'));
+      S.enemies.push(spawnEnemy('arrow'));
+      S.enemies.push(spawnEnemy('shock'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('normal'));
+      S.enemies.push(spawnEnemy('flamer'));
+
+S.enemies.push(spawnEnemy('def'));
+
+      break;
+    case 20:
+    S._bossSpawned20 = false;
+    S.enemies.push(spawnEnemy('boss2'));
+    S._bossSpawned20 = true;
+    break;
+
+    default:
+      endGame(true);
+      return;
+  }
+
+  S.running = true;
+  S.between = false;
+
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+
+
+
+function spawnEnemy(type = 'normal') {
+  const m = 200;
+  const x = m + Math.random() * (CFG.world.w - 2 * m);
+  const y = m + Math.random() * (CFG.world.h - 2 * m);
+if (type === 'melee') {
+    return {
+        type: 'melee',
+        x, y,
+        r: CFG.meleeEnemy.r,
+        hp: CFG.meleeEnemy.hp,
+        maxHp: CFG.meleeEnemy.hp,
+        speed: CFG.meleeEnemy.speed,   // ← DODAJ TO
+        hitTimer: 0
+    };
+}
+// --- NOWY WRÓG Z TARCZĄ ---
+if (type === 'def') {
+    return {
+        type: 'def',
+        x, y,
+        r: 30,
+        hp: 100,
+        maxHp: 100,
+        t: 0,
+        lastShot: 0,
+        fireEvery: 14,     // strzela co 14s
+    };
+}
+if (type === 'flamer') {
+    return {
+        type: 'flamer',
+        x, y,
+        r: 26,
+        hp: 100,
+        maxHp: 100,
+        speed: 110,
+        t: 0,
+        lastShot: 0,
+        fireEvery: 4.2  // strzela co 2.2 sekundy
+    };
+}
+
+  if (type === 'arrow') {
+    return {
+      type: 'arrow',
+      x, y,
+      r: CFG.enemyArrow.r,
+      hp: CFG.enemyArrow.hp,
+      maxHp: CFG.enemyArrow.hp,
+      t: 0,
+      lastShot: 0
+    };
+} else if (type === 'shock') {
+    return {
+      type: 'shock',
+      x, y,
+      r: 26,
+      hp: 80,
+      maxHp: 80,
+      t: 0,
+      lastShot: 0,
+      fireEvery: 12
+    };
+} 
+else if (type === 'boss2') {
+  return {
+    type:'boss2',
+    hp: 350,
+    maxHp: 350,
+    r: 45,
+    x: 200 + Math.random() * (CFG.world.w - 400),
+    y: 200 + Math.random() * (CFG.world.h - 400),
+    speed: 120,
+    dir: Math.random() * Math.PI * 2,
+    dirTime: 0,
+    shootTime: 1,
+    img: imgBoss2,
+    dmg: 15
+  };
+}
+else if (type === 'boss') {
+
+    return {
+      type: 'boss',
+      x, y,
+      r: CFG.boss.r,
+      hp: CFG.boss.hp,
+      maxHp: CFG.boss.hp,
+      t: 0,
+      lastShot: 0
+    };
+  }
+
+
+  // domyślny, zwykły wróg
+  return {
+    type: 'normal',
+    x, y,
+    r: CFG.enemy.r,
+    hp: CFG.enemy.hp,
+    maxHp: CFG.enemy.hp,
+    t: 0,
+    lastShot: 0
+  };
+}
+
+
+
+// Loop
+function loop(ts){
+  const dt = Math.min(0.033,(ts - S.last)/1000 || 0); S.last = ts;
+  if(S.running){ S.time += dt; update(dt); draw(); requestAnimationFrame(loop); }
+}
+
+// Input
+window.addEventListener('keydown', e=>{
+if (e.code === 'Space') {
+    if (S.hasDash && S.dashReady && !S.dashActive) {
+        S.dashActive = true;
+        S.dashTimer = 0.18;
+        S.dashReady = false;
+        S.dashCooldown = S.dashCooldownMax;
+    }
+}
+  S.keys.add(e.code);
+  if(e.code.startsWith('Digit')){
+    const d = (e.code==='Digit0')?9:(parseInt(e.code.slice(5))-1);
+    if(d>=0 && d<S.maxSlots){ S.activeSlot = d; renderSlots(); }
+
+
+
+  }
+});
+S.reduceDmgWhenStill = false;
+S.wasMovingRecently = false;
+S.stillTimer = 0;
+
+window.addEventListener('keyup', e=> S.keys.delete(e.code));
+window.addEventListener('blur', () => S.keys.clear());
+
+canvas.addEventListener('mousemove', e=>{
+  const r = canvas.getBoundingClientRect();
+  S.mouse.screenX = e.clientX - r.left;
+  S.mouse.screenY = e.clientY - r.top;
+  S.mouse.x = S.mouse.screenX + S.cam.x;
+  S.mouse.y = S.mouse.screenY + S.cam.y;
+});
+canvas.addEventListener('mousedown', e=>{
+    if (e.button === 0) {
+        S.mouse.left = true;
+    }
+    else if (e.button === 2) { 
+        // 👉 prawy przycisk zmienia slot o 1
+        S.activeSlot = (S.activeSlot + 1) % S.slots;
+        renderSlots();
+    }
+});
+
+canvas.addEventListener('mouseup', e=>{ if(e.button===0) S.mouse.left=false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+function update(dt){
+if (S.invulnerable > 0) {
+    S.invulnerable = Math.max(0, S.invulnerable - dt);
+}
+
+  if(!S.player) return;
+  const p = S.player;
+// ⚡ Paraliż gracza (od ShockSlugów wroga)
+let playerParalyzed = false;
+if (p.stunned && p.stunned > 0) {
+  p.stunned = Math.max(0, p.stunned - dt);
+  playerParalyzed = (p.stunned > 0);
+}
+// 🌿 Flora — regeneracja HP
+if (S.floraRegenTime > 0) {
+    S.floraRegenTime -= dt;
+
+    S.floraRegenTick += dt;
+    if (S.floraRegenTick >= 0.5) {  // 2 HP na sekundę
+        S.floraRegenTick = 0;
+        S.player.hp = Math.min(S.player.maxHp, S.player.hp + 1);
+        S.player.hp = Math.min(S.player.maxHp, S.player.hp + 1);
+    }
+}
+
+
+
+// 🌊 WaterLegend — fale
+if (S.waterWaves) {
+  for (const w of S.waterWaves) {
+      w.r += w.speed * dt;
+      w.life -= dt;
+
+      for (const e of S.enemies) {
+// inicjalizacja ticka (jeśli go nie ma)
+if (w.tick === undefined) w.tick = 0.2;
+
+w.tick -= dt;
+
+if (circleHit(w.x, w.y, w.r, e.x, e.y, e.r)) {
+
+    if (w.tick <= 0) {
+        w.tick = 0.2; // dmg co 0.2s (5 razy na sekundę)
+
+        const bonus =
+            w.index === 0 ? 0 :
+            w.index === 1 ? 5 :
+            10;
+
+        // zadawanie obrażeń: STAŁE, niepłynne → zero skakania HP
+        e.hp = Math.max(0, e.hp - (w.dmg + bonus));
+    }
+}
+
+
+
+
+
+
+
+      }
+  }
+
+  S.waterWaves = S.waterWaves.filter(w => w.life > 0);
+}
+
+
+// 🔥 LEGENDARNY FIRE ELEMENTAL – OGROMNY OGIEŃ
+if (S.fireElementalTrail) {
+  for (const t of S.fireElementalTrail) {
+    t.life -= dt;
+    t.tick -= dt;
+
+    if (t.tick <= 0) {
+      t.tick = 0.5;
+
+      for (const e of S.enemies) {
+        if (circleHit(t.x, t.y, t.r, e.x, e.y, e.r)) {
+          e.hp = Math.max(0, e.hp - 2);
+        }
+      }
+    }
+  }
+
+  S.fireElementalTrail = S.fireElementalTrail.filter(t => t.life > 0);
+}
+
+
+// ☣️ Trujące chmury GasSluga
+if (S.gasClouds) {
+  for (const c of S.gasClouds) {
+    c.life -= dt;
+    c.tick -= dt;
+
+    if (c.tick <= 0) {
+      c.tick = 1; // co sekundę zadaj dmg
+
+      for (const e of S.enemies) {
+        if (circleHit(c.x, c.y, c.r, e.x, e.y, e.r)) {
+          e.hp = Math.max(0, e.hp - 3); // 3 dmg/s
+        }
+      }
+    }
+  }
+
+  S.gasClouds = S.gasClouds.filter(c => c.life > 0);
+}
+
+// --- Ognisty ślad FlameSluga ---
+if (S.fireTrail) {
+    for (const t of S.fireTrail) {
+        t.life -= dt;
+        t.tick -= dt;
+
+        if (t.tick <= 0) {
+            t.tick = 1; // co 1 sekunda dmg
+
+            for (const e of S.enemies) {
+                if (circleHit(t.x, t.y, t.r, e.x, e.y, e.r)) {
+                    e.hp = Math.max(0, e.hp - 2);
+                }
+            }
+        }
+    }
+
+    S.fireTrail = S.fireTrail.filter(t => t.life > 0);
+// 🔥 enemyFireTrail — zadaje dmg graczowi
+if (S.enemyFireTrail) {
+    for (const t of S.enemyFireTrail) {
+        t.life -= dt;
+        t.tick -= dt;
+
+        if (t.tick <= 0) {
+            t.tick = 1; // dmg co 1 sekundę
+
+            const p = S.player;
+            if (circleHit(t.x, t.y, t.r, p.x, p.y, p.r)) {
+                p.hp = Math.max(0, p.hp - 2); // 2 dmg/s
+            }
+        }
+    }
+
+    // Usuń stare ognie
+    S.enemyFireTrail = S.enemyFireTrail.filter(t => t.life > 0);
+}
+
+}
+// 🌊 HydroSlug — usuwa ogniste ślady
+for (const b of S.bullets) {
+    if (b.owner === 'player' && b.type === 'Hydro') {
+
+        // usuń ślady gracza FlameSlug
+        if (S.fireTrail) {
+            S.fireTrail = S.fireTrail.filter(t => {
+                return Math.hypot(b.x - t.x, b.y - t.y) > t.r + 10;
+            });
+        }
+
+        // usuń ślady FireElementala
+        if (S.fireElementalTrail) {
+            S.fireElementalTrail = S.fireElementalTrail.filter(t => {
+                return Math.hypot(b.x - t.x, b.y - t.y) > t.r + 10;
+            });
+        }
+
+        // usuń OGIEŃ WROGA
+        if (S.enemyFireTrail) {
+            S.enemyFireTrail = S.enemyFireTrail.filter(t => {
+                return Math.hypot(b.x - t.x, b.y - t.y) > t.r + 10;
+            });
+        }
+    }
+}
+
+// 🌿 HerbSlug — regeneracja HP
+if (S.herbRegenTime > 0) {
+    S.herbRegenTime -= dt;
+
+    S.herbRegenTick += dt;
+    if (S.herbRegenTick >= 2) {     // co 2 sekundy
+        S.herbRegenTick = 0;
+        S.player.hp = Math.min(S.player.maxHp, S.player.hp + 1);
+    }
+
+    if (S.herbRegenTime <= 0) {
+        S.herbRegenTime = 0;
+        S.herbRegenTick = 0;
+    }
+}
+
+// efekt spowolnienia gracza
+if (p.slowTimer && p.slowTimer > 0) {
+  p.slowTimer = Math.max(0, p.slowTimer - dt);
+  if (p.slowTimer === 0) {
+    p.speed = CFG.player.speed; // przywróć normalną prędkość
+  }
+}
+// efekt przyśpieszenia (SwiftSlug)
+if (S.player.speedBoostTimer && S.player.speedBoostTimer > 0) {
+  S.player.speedBoostTimer = Math.max(0, S.player.speedBoostTimer - dt);
+  if (S.player.speedBoostTimer === 0) {
+    S.player.speed = CFG.player.speed; // przywróć normalną prędkość
+  }
+}
+// --- Aktualizacja lodowego śladu FrostSluga ---
+if (S.iceTrail) {
+  for (const t of S.iceTrail) {
+    t.life -= dt;
+  }
+  S.iceTrail = S.iceTrail.filter(t => t.life > 0);
+
+// Kolizje z pociskami (zarówno wroga, jak i gracza)
+for (const b of S.bullets) {
+  for (const t of S.iceTrail) {
+    // ❄️ jeśli to FrostSlug i to jego własny lód — ignoruj
+    if (b.frostOwner && t.ownerId === b.id) continue;
+
+    if (circleHit(b.x, b.y, 10, t.x, t.y, t.r)) {
+      b.life = 0;
+    }
+  }
+}
+
+
+  
+
+  // Kolizje z graczem (nie przechodzi przez lód)
+  const p = S.player;
+  for (const t of S.iceTrail) {
+    if (circleHit(p.x, p.y, p.r, t.x, t.y, t.r)) {
+      const ang = Math.atan2(p.y - t.y, p.x - t.x);
+      p.x += Math.cos(ang) * 6;
+      p.y += Math.sin(ang) * 6;
+    }
+  }
+}
+// 🌿 Flora — bariera blokuje pociski
+if (S.floraWalls) {
+    for (const b of S.bullets) {
+        if (b.owner === 'enemy') {
+            for (const w of S.floraWalls) {
+                if (circleHit(b.x, b.y, 10, w.x, w.y, w.r)) {
+                    b.life = 0; // pocisk znika
+                }
+            }
+        }
+    }
+}
+
+// Cooldown dasha
+if (S.dashCooldown > 0) {
+    S.dashCooldown = Math.max(0, S.dashCooldown - dt);
+    if (S.dashCooldown === 0) S.dashReady = true;
+}
+// 💣 MINY – detonacja po wejściu wroga
+if (S.mines.length > 0) {
+  for (const e of S.enemies) {
+    for (const m of S.mines) {
+      if (circleHit(e.x, e.y, e.r, m.x, m.y, 25)) {
+
+        // wybuch (jak BlastSlug)
+        if (!S.explosions) S.explosions = [];
+        S.explosions.push({
+          x: m.x,
+          y: m.y,
+          r: 130,
+          life: 0.25
+        });
+
+        // obrażenia dla wszystkich wrogów w promieniu
+        for (const t of S.enemies) {
+          if (circleHit(t.x, t.y, t.r, m.x, m.y, 130)) {
+            t.hp = Math.max(0, t.hp - 30);
+          }
+        }
+
+        m.dead = true;
+      }
+    }
+  }
+
+  // usuń detonowane miny
+  S.mines = S.mines.filter(m => !m.dead);
+}
+
+
+  // ruch gracza
+  let dx=0,dy=0; if(S.keys.has('KeyW')) dy-=1; if(S.keys.has('KeyS')) dy+=1; if(S.keys.has('KeyA')) dx-=1; if(S.keys.has('KeyD')) dx+=1;
+if (S.keys.has('ArrowUp'))    dy -= 1;
+if (S.keys.has('ArrowDown'))  dy += 1;
+if (S.keys.has('ArrowLeft'))  dx -= 1;
+if (S.keys.has('ArrowRight')) dx += 1;
+
+
+// sprawdzanie czy gracz stoi
+if (dx === 0 && dy === 0) {
+    S.stillTimer += dt;
+} else {
+    S.stillTimer = 0;
+}
+
+// 🚫 jeśli sparaliżowany – nie może się ruszać
+if (playerParalyzed) { dx = 0; dy = 0; }
+
+  const len = Math.hypot(dx,dy) || 1; dx/=len; dy/=len;
+if (S.dashActive) {
+    // DASH — szybki ruch
+    p.x = clamp(p.x + dx * p.speed * 4 * dt, p.r, CFG.world.w - p.r);
+    p.y = clamp(p.y + dy * p.speed * 4 * dt, p.r, CFG.world.h - p.r);
+
+    S.dashTimer -= dt;
+    if (S.dashTimer <= 0) {
+        S.dashActive = false;
+    }
+
+} else {
+    // NORMALNY RUCH
+    p.x = clamp(p.x + dx * p.speed * dt, p.r, CFG.world.w - p.r);
+    p.y = clamp(p.y + dy * p.speed * dt, p.r, CFG.world.h - p.r);
+}
+
+  // kamera
+  S.cam.x = clamp(p.x - canvas.width/2, 0, CFG.world.w - canvas.width);
+  S.cam.y = clamp(p.y - canvas.height/2,0, CFG.world.h - canvas.height);
+
+  // cooldowny
+  for (const it of S.inventory) {
+    if (!it) continue;
+
+    if (it.cd > 0) {
+        it.cd = Math.max(0, it.cd - dt);
+        if (it.cd === 0 && it.type === 'Tri') {
+            it.shots = it.maxShots; // odnowienie 3 strzałów
+        }
+    }
+}
+
+
+  if (S.mouse.left && !S.mouse.justFired) {
+    const i = S.activeSlot;
+    const usable = i < S.slots;
+    const it = S.inventory[i];
+if (usable && it && it.cd <= 0) {
+if (it.type === 'Tri') {
+
+    if (it.shots > 0) {
+        shootPlayer('Tri');
+        it.shots--;
+
+        // jeśli to był ostatni strzał → włącz cooldown
+        if (it.shots === 0) {
+            it.cd = it.cdMax;
+            // po cooldownie odnawia strzały (patrz niżej)
+        }
+
+    }
+
+    S.mouse.justFired = true;
+    updateSlotCooldownOverlays();
+    return;
+}
+
+  if (it.type === 'Normal') shootPlayer('Normal');
+  if (it.type === 'Arrow')  shootPlayer('Arrow');
+  if (it.type === 'Heal')   shootPlayer('Heal');
+  if (it.type === 'Fast')   shootPlayer('Fast');
+  if (it.type === 'Shock')  shootPlayer('Shock');
+  if (it.type === 'Slow')   shootPlayer('Slow'); // 🐢 teraz działa
+  if (it.type === 'Web')    shootPlayer('Web');
+  if (it.type === 'Swift')  shootPlayer('Swift');
+  if (it.type === 'Frost')  shootPlayer('Frost');
+  if (it.type === 'Stich')   shootPlayer('Stich');
+if (it.type === 'Blast')  shootPlayer('Blast');
+if (it.type === 'Bubble') shootPlayer('Bubble');
+if (it.type === 'Rhino') shootPlayer('Rhino');
+if (it.type === 'Herb') shootPlayer('Herb');
+if (it.type === 'Magnet') shootPlayer('Magnet');
+if (it.type === 'Gummy') shootPlayer('Gummy');
+if (it.type === 'Portal') shootPlayer('Portal');
+if (it.type === 'Spike') shootPlayer('Spike');
+if (it.type === 'Flash') shootPlayer('Flash');
+if (it.type === 'Shadow') shootPlayer('Shadow');
+if (it.type === 'Toxic') shootPlayer('Toxic');
+if (it.type === 'Flame') shootPlayer('Flame');
+if (it.type === 'Gas') shootPlayer('Gas');
+if (it.type === 'FireElemental') shootPlayer('FireElemental');
+if (it.type === 'Hydro') shootPlayer('Hydro');
+if (it.type === 'WaterLegend') shootPlayer('WaterLegend');
+if (it.type === 'Vision') shootPlayer('Vision');
+if (it.type === 'Charge') shootPlayer('Charge');
+if (it.type === 'Mine') shootPlayer('Mine');
+if (it.type === 'Life')   shootPlayer('Life');
+if (it.type === 'Flora')   shootPlayer('Flora');
+
+
+  it.cd = it.cdMax;
+  updateSlotCooldownOverlays();
+  S.mouse.justFired = true;
+}
+
+
+  } else if (!S.mouse.left) {
+    S.mouse.justFired = false;
+  }
+// --- Aktualizacja lodowych ścian ---
+if (S.walls) {
+  for (const w of S.walls) {
+    w.life -= dt;
+  }
+  S.walls = S.walls.filter(w => w.life > 0);
+
+  // Kolizje z pociskami
+  for (const b of S.bullets) {
+    if (S.walls.some(w => circleHit(b.x, b.y, 10, w.x, w.y, w.r))) {
+      b.life = 0;
+    }
+  }
+
+  // Kolizje z graczem (blokada przejścia)
+  const p = S.player;
+  for (const w of S.walls) {
+    if (circleHit(p.x, p.y, p.r, w.x, w.y, w.r)) {
+      // Odepchnij gracza delikatnie
+      const ang = Math.atan2(p.y - w.y, p.x - w.x);
+      p.x += Math.cos(ang) * 10;
+      p.y += Math.sin(ang) * 10;
+    }
+  }
+}
+
+
+// AI wrogów (z efektem paraliżu)
+for (const e of S.enemies) {
+// efekt magnetyczny
+if (e.magnetTime && e.magnetTime > 0) {
+    e.magnetTime -= dt;
+    e.x += e.vxMag * dt;
+    e.y += e.vyMag * dt;
+    continue;
+}
+// 🍏 Toxic poison
+if (e.poison && e.poison > 0) {
+    e.poison -= dt;
+    e.poisonTick -= dt;
+
+    if (e.poisonTick <= 0) {
+        e.poisonTick = 1;          // 1 dmg co 1s
+        e.hp = Math.max(0, e.hp - 1);
+    }
+
+    if (e.poison <= 0) {
+        e.poison = 0;
+        e.poisonTick = 0;
+    }
+}
+
+  // 🌀 1. Jeśli wróg jest sparaliżowany – licz czas i pomiń ruch/atak
+  if (e.stunned && e.stunned > 0) {
+    e.stunned = Math.max(0, e.stunned - dt);
+    continue; // ⚡ wróg nie porusza się i nie strzela podczas paraliżu
+  }
+// 🟥 MELEE ENEMY — podąża za graczem
+if (e.type === 'melee') {
+
+    const dx = S.player.x - e.x;
+    const dy = S.player.y - e.y;
+    const dist = Math.hypot(dx, dy);
+
+    // ruch w stronę gracza
+    if (dist > 40) {  
+        const ang = Math.atan2(dy, dx);
+        e.x += Math.cos(ang) * CFG.meleeEnemy.speed * dt;
+        e.y += Math.sin(ang) * CFG.meleeEnemy.speed * dt;
+    }
+
+    // atak z bliska
+    if (dist < 45) {
+        e.hitTimer = e.hitTimer || 0;
+        e.hitTimer -= dt;
+        if (e.hitTimer <= 0) {
+            S.player.hp = Math.max(0, S.player.hp - CFG.meleeEnemy.dmg);
+            e.hitTimer = CFG.meleeEnemy.hitCooldown;
+        }
+    }
+
+    continue; // ⚠ ważne: pomiń resztę AI (strzelanie, losowe ruchy)
+}
+
+  // 🧭 2. Losowy kierunek ruchu co kilka sekund
+  if (!e.dirTime || e.dirTime <= 0) {
+    e.dir = Math.random() * Math.PI * 2;
+    e.dirTime = 2 + Math.random() * 2;
+  } else {
+    e.dirTime -= dt;
+  }
+
+  // 🏃‍♂️ 3. Ruch
+  let es = (e.type === 'arrow') ? CFG.enemyArrow.speed : CFG.enemy.speed;
+  if (e.slow && e.slow > 0) {
+    e.slow = Math.max(0, e.slow - dt);
+    es *= e.slowFactor || 0.5;
+  }
+  e.x += Math.cos(e.dir) * es * dt * 0.5;
+  e.y += Math.sin(e.dir) * es * dt * 0.5;
+  e.x = clamp(e.x, e.r, CFG.world.w - e.r);
+  e.y = clamp(e.y, e.r, CFG.world.h - e.r);
+
+// 🟥 BOSS2 – osobne strzelanie (flame + blast)
+if (e.type === 'boss2') {
+
+    // własny cooldown, niezależny od fireEvery
+    e.shootCD = (e.shootCD || 0) - dt;
+
+    if (e.shootCD <= 0) {
+        e.shootCD = 1.4; // strzał co ok. 1.4s
+
+        const baseAng = Math.atan2(S.player.y - e.y, S.player.x - e.x);
+        const ang1 = baseAng - 0.25;
+        const ang2 = baseAng + 0.25;
+
+        // 🔥 FLAME SLUG (zadaje obrażenia graczowi)
+        S.bullets.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(ang1) * 500,
+            vy: Math.sin(ang1) * 500,
+            ang: ang1,
+            life: CFG.slug.life,
+            owner: 'enemy',
+ownerEnemy: e,
+
+            dmg: 22,
+            img: imgFlameSlugFly,
+            type: 'enemyFlame'
+        });
+
+        // 💥 BLAST SLUG (drugi pocisk)
+        S.bullets.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(ang2) * 500,
+            vy: Math.sin(ang2) * 500,
+            ang: ang2,
+            life: CFG.slug.life,
+            owner: 'enemy',
+ownerEnemy: e,
+
+            dmg: 25,
+            img: imgBlastSlugFly,
+            type: 'enemyBlast'
+        });
+    }
+
+    // boss2 NIE używa ogólnej logiki strzelania (arrow/shock/boss/normal)
+    continue;
+}
+
+
+  // 🎯 4. Strzelanie
+  e.t += dt;
+const fireEvery =
+  (e.type === 'arrow') ? CFG.enemyArrow.fireEvery :
+  (e.type === 'shock') ? (e.fireEvery || 12) :
+  (e.type === 'boss') ? CFG.boss.fireEvery :
+  CFG.enemy.fireEvery;
+if (e.type === 'flamer') {
+
+    if (e.t - e.lastShot >= e.fireEvery) {
+        e.lastShot = e.t;
+
+        const ang = Math.atan2(S.player.y - e.y, S.player.x - e.x);
+
+        // 🔥 FlameSlug wroga
+        S.bullets.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(ang) * 500,
+            vy: Math.sin(ang) * 500,
+            ang,
+            life: CFG.slug.life,
+            owner: 'enemy',
+            ownerEnemy: e,
+            dmg: 18,
+            img: imgFlameSlugFly,
+            type: 'enemyFlame'
+        });
+    }
+
+    continue; // ważne — pomija resztę logiki
+}
+
+
+  if (e.t - e.lastShot >= fireEvery) {
+    e.lastShot = e.t;
+    const ang = Math.atan2(S.player.y - e.y, S.player.x - e.x);
+
+    if (e.type === 'arrow') {
+      // wróg Arrow strzela arrowslugiem
+S.bullets.push({
+  x: e.x, y: e.y,
+  vx: Math.cos(ang) * CFG.enemyArrow.bulletSpeed,
+  vy: Math.sin(ang) * CFG.enemyArrow.bulletSpeed,
+  ang,
+  life: CFG.slug.life,
+  owner: 'enemy',
+  ownerEnemy: e,   // ← dodaj
+  dmg: CFG.enemyArrow.dmg,
+  img: imgArrowSlugFly
+});
+
+    }
+else if (e.type === 'def') {
+
+    // 50% NormalSlug, 50% FastSlug
+    const slugType = Math.random() < 0.5 ? 'normal' : 'fast';
+
+    let img = imgSlugFly;
+    let speed = 900;
+    let dmg = 10;
+
+    if (slugType === 'fast') {
+        img = imgFastSlugFly;
+        speed = 1200;
+        dmg = 6;
+    }
+
+    S.bullets.push({
+        x: e.x,
+        y: e.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: CFG.slug.life,
+        owner: 'enemy',
+ownerEnemy: e,
+
+        dmg,
+        img
+    });
+
+}
+
+
+else if (e.type === 'shock') {
+  // ⚡ wróg Shock strzela paraliżującym slugiem (bez samoparaliżu)
+  const muzzle = e.r + 22; // wysunięcie pocisku dalej przed wroga
+  const bx = e.x + Math.cos(ang) * muzzle;
+  const by = e.y + Math.sin(ang) * muzzle;
+
+  // 🔒 dodaj znacznik, że to pocisk shock-wroga
+S.bullets.push({
+    x: bx,
+    y: by,
+    vx: Math.cos(ang) * 700,
+    vy: Math.sin(ang) * 700,
+    ang,
+    life: CFG.slug.life,
+    owner: 'enemy',
+    ownerEnemy: e,       // ← DODANE
+    dmg: 10,
+    img: imgShockSlugFly,
+    stun: 1.5,
+    fromShockEnemy: true
+});
+
+
+  e.lastShot = e.t;
+}
+
+
+else if (e.type === 'boss') {
+  // 👑 Boss — co 15 s strzela 3 losowymi slugami
+  e.lastShot = e.t;
+  for (let i = 0; i < 3; i++) {
+    setTimeout(() => {
+      if (!S.running || !S.enemies.includes(e)) return;
+
+      const ang = Math.atan2(S.player.y - e.y, S.player.x - e.x);
+      const slugType = ['normal', 'arrow', 'shock'][Math.floor(Math.random() * 3)];
+      let img = imgSlugFly;
+      let speed = 700;
+      let dmg = CFG.boss.dmg;
+      let stun = 0;
+
+      if (slugType === 'arrow') { img = imgArrowSlugFly; speed = 1000; dmg = 12; }
+      else if (slugType === 'shock') { img = imgShockSlugFly; stun = 1.5; dmg = 15; }
+
+      S.bullets.push({
+        x: e.x,
+        y: e.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: CFG.slug.life,
+        owner: 'enemy',
+ownerEnemy: e,
+
+        dmg,
+        img,
+        stun,
+        fromShockEnemy: slugType === 'shock'
+      });
+    }, i * 500); // 3 pociski co 0.5 s
+  }
+}
+
+
+
+
+    else {
+      // zwykły wróg
+  S.bullets.push({
+  x: e.x, y: e.y,
+  vx: Math.cos(ang) * CFG.enemy.bulletSpeed,
+  vy: Math.sin(ang) * CFG.enemy.bulletSpeed,
+  ang,
+  life: CFG.slug.life,
+  owner: 'enemy',
+  ownerEnemy: e,   // ← DODANE
+  dmg: CFG.enemy.dmg
+});
+
+    }
+  }
+} // ← KONIEC pętli wrogów
+
+// --- TERAZ DOPIERO aktualizuj wszystkie pociski (raz na klatkę)
+for (const b of S.bullets) {
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+// --- MineSlug zostawia miny ---
+if (b.type === 'MineDrop') {
+
+    // jeśli pierwszy raz – ustaw timer
+    if (b.mineTimer === undefined)
+        b.mineTimer = 0.25;
+
+    b.mineTimer -= dt;
+
+    if (b.mineTimer <= 0) {
+        b.mineTimer = 0.25;
+
+        S.mines.push({
+            x: b.x,
+            y: b.y,
+            r: 25,
+            dead: false
+        });
+    }
+}
+
+  b.life -= dt;
+// 🧠 VisionSlug — samonamierzanie
+if (b.type === 'Vision' && b.homing && b.target && b.target.hp > 0) {
+
+    const ang = Math.atan2(b.target.y - b.y, b.target.x - b.x);
+
+    // delikatne zakręcanie
+    const turnSpeed = 10; 
+    b.vx += Math.cos(ang) * turnSpeed;
+    b.vy += Math.sin(ang) * turnSpeed;
+
+    // ograniczenie prędkości (żeby nie przyspieszał w kosmos)
+    const speed = 600;
+    const len = Math.hypot(b.vx, b.vy);
+    b.vx = b.vx / len * speed;
+    b.vy = b.vy / len * speed;
+
+    b.ang = ang;
+}
+
+  // 🔥 enemyFlame – generuje ścieżkę PODCZAS LOTU
+  if (b.owner === 'enemy' && b.type === 'enemyFlame') {
+
+      b._trailTimer = (b._trailTimer || 0) - dt;
+
+      if (b._trailTimer <= 0) {
+          b._trailTimer = 0.08; // jak flame gracza
+
+          if (!S.enemyFireTrail) S.enemyFireTrail = [];
+
+          S.enemyFireTrail.push({
+              x: b.x,
+              y: b.y,
+              r: 26,
+              life: 3,       // 🔥 3 sekundy — ZMIANA O KTÓRĄ PROSIŁEŚ
+              tick: 1
+          });
+      }
+  }
+}
+
+// 🌌 PortalSlug — teleportacja gracza do miejsca trafienia lub końca lotu
+for (const b of S.bullets) {
+  if (b.owner === 'player' && b.type === 'Portal') {
+
+    const dist = Math.hypot(b.x - b.startX, b.y - b.startY);
+    let triggerTP = false;
+    let tpX = b.x, tpY = b.y;
+
+    // 1) Teleport przy końcu zasięgu
+    if (dist >= b.maxRange) {
+        triggerTP = true;
+        b.life = 0;
+    }
+
+    // 2) Teleport przy trafieniu wroga
+    for (const e of S.enemies) {
+      if (circleHit(b.x, b.y, 12, e.x, e.y, e.r)) {
+          triggerTP = true;
+          tpX = b.x;
+          tpY = b.y;
+          b.life = 0;
+          break;
+      }
+    }
+
+    // wykonaj teleport
+    if (triggerTP) {
+        S.player.x = clamp(tpX, S.player.r, CFG.world.w - S.player.r);
+        S.player.y = clamp(tpY, S.player.r, CFG.world.h - S.player.r);
+
+        // po teleportacji kamera automatycznie się ustawi, bo update()
+    }
+  }
+}
+// 🟣 SpikeSlug — na końcu toru lub po trafieniu wroga wystrzeliwuje kolce
+for (const b of S.bullets) {
+  if (b.owner === 'player' && b.type === 'Spike') {
+
+    const dist = Math.hypot(b.x - b.startX, b.y - b.startY);
+    let triggerBurst = false;
+
+    // 1) Koniec zasięgu
+    if (dist >= b.maxRange) {
+        triggerBurst = true;
+        b.life = 0;
+    }
+
+    // 2) Trafienie wroga
+    for (const e of S.enemies) {
+      if (circleHit(b.x, b.y, 12, e.x, e.y, e.r)) {
+        triggerBurst = true;
+        b.life = 0;
+        break;
+      }
+    }
+
+if (triggerBurst) {
+    const burstX = b.x;
+    const burstY = b.y;
+
+    // usuwamy główny pocisk
+    b.life = 0;
+
+    // 🔥 OPÓŹNIENIE 0.15 s przed wystrzeleniem kolców
+    setTimeout(() => {
+        const spikes = 8 + Math.floor(Math.random() * 4);
+
+        for (let i = 0; i < spikes; i++) {
+            const ang = Math.random() * Math.PI * 2;
+
+         // punkt startowy przesunięty 30px od środka, żeby nie trafiał tego samego wroga
+const spawnDist = 30;
+const startX2 = burstX + Math.cos(ang) * spawnDist;
+const startY2 = burstY + Math.sin(ang) * spawnDist;
+
+S.bullets.push({
+    x: startX2,
+    y: startY2,
+    vx: Math.cos(ang) * 700,
+    vy: Math.sin(ang) * 700,
+
+                ang,
+                life: 0.6,
+                owner: 'player',
+                dmg: 5,
+                img: imgSpikeSlugFly,
+                type: 'SpikeShard'
+            });
+        }
+    }, 150); // ← 150 ms opóźnienia
+}
+
+  }
+}
+
+// 🧲 MagnetSlug — przyciąga wrogów po trafieniu lub po osiągnięciu zasięgu
+for (const b of S.bullets) {
+  if (b.owner === 'player' && b.type === 'Magnet') {
+
+    // sprawdź dystans
+    const dist = Math.hypot(b.x - b.startX, b.y - b.startY);
+    let triggerPull = false;
+
+    if (dist >= b.maxRange) {
+        triggerPull = true;
+        b.life = 0;
+    }
+
+    // trafienie wroga
+    for (const e of S.enemies) {
+      if (circleHit(b.x, b.y, 12, e.x, e.y, e.r)) {
+          triggerPull = true;
+          b.life = 0;
+          break;
+      }
+    }
+
+    // aktywacja przyciągania
+    if (triggerPull) {
+      for (const e of S.enemies) {
+        const dx = b.x - e.x;
+        const dy = b.y - e.y;
+        const ang = Math.atan2(dy, dx);
+        e.vxMag = Math.cos(ang) * 350;
+        e.vyMag = Math.sin(ang) * 350;
+        e.magnetTime = 0.5; // pół sekundy
+      }
+    }
+  }
+}
+
+// 🟥 RhinoSlug — odbija wrogie pociski
+for (const b of S.bullets) {
+  if (b.owner === 'player' && b.type === 'Rhino') {
+    for (const eb of S.bullets) {
+      if (eb.owner === 'enemy' && eb.life > 0) {
+
+        // wykrycie kolizji Rhino → pocisk
+        if (circleHit(b.x, b.y, 18, eb.x, eb.y, 10)) {
+
+          // ODBICIE – zmiana kierunku na odwrotny
+          eb.vx *= -1;
+          eb.vy *= -1;
+          eb.owner = 'player';      // teraz to NASZ pocisk
+          eb.img = imgRhinoSlugFly; // dla jasności może mieć inny efekt
+          eb.dmg = 15;              // odbity pocisk zadaje 15 dmg
+
+          // Rhino nadal leci dalej, więc nic z nim nie robimy
+        }
+      }
+    }
+  }
+}
+
+// 🔵 BubbleSlug – kasuje wrogie pociski, których dotknie
+for (const b of S.bullets) {
+  if (b.owner === 'player' && b.type === 'Bubble') {
+    for (const eb of S.bullets) {
+      if (eb.owner === 'enemy' && eb.life > 0) {
+        if (circleHit(b.x, b.y, 12, eb.x, eb.y, 10)) {
+          eb.life = 0;   // znika wrogi pocisk
+        }
+      }
+    }
+  }
+}
+// --- I TERAZ policz kolizje (też raz na klatkę)
+for (const b of S.bullets) {
+
+  // ===============================
+  // 1) Pociski gracza trafiają wrogów
+  // ===============================
+  if (b.owner === 'player') {
+
+    for (const e of S.enemies) {
+      if (e.hp > 0 && circleHit(b.x, b.y, 10, e.x, e.y, e.r)) {
+
+    // zadaj obrażenia
+e.hp = Math.max(0, e.hp - (b.dmg || CFG.slug.dmg));
+
+// 🟢 ToxicSlug – trucizna 1 dmg/s przez 10s (nie stackuje się)
+if (b.type === 'Toxic') {
+    e.poison = 10;       // ile sekund działania
+    e.poisonTick = 1;    // odliczanie co sekundę
+}
+
+        // efekty (stun, slow)
+        if (b.stun) {
+          e.stunned = Math.max(e.stunned || 0, b.stun);
+        }
+        if (b.slow) {
+          e.slow = Math.max(e.slow || 0, b.slow);
+          e.slowFactor = 0.5;
+        }
+// ☣️ GasSlug — po trafieniu twórz chmurę
+if (b.type === 'Gas') {
+    createGasCloud(b.x, b.y, 6);
+}
+if (b.type === 'WaterLegend') {
+    // fale w miejscu trafienia
+    const hitX = b.x;
+    const hitY = b.y;
+
+    for (let i = 0; i < 3; i++) {
+        setTimeout(() => createWaterWave(hitX, hitY, 10, i), i * 300);
+    }
+}
+
+// ==== GUMMY SLUG — ODBICIA – każdy wróg tylko raz ====
+if (b.type === 'Gummy') {
+
+    // upewnij się, że mamy tablicę trafionych
+    if (!b.hitEnemies) b.hitEnemies = [];
+
+    // jeśli TEN wróg był już trafiony przez TEGO GummySluga → nic nie rób
+    if (b.hitEnemies.includes(e)) {
+
+        // nie zadajemy ponownie obrażeń, nie odbijamy – po prostu wychodzimy
+        // a pocisk poleci dalej i może trafić INNYCH wrogów
+    } else {
+        // pierwszy raz trafia tego wroga
+        b.hitEnemies.push(e);
+
+        // Gummy zadaje swój dmg tylko raz temu wrogowi
+        e.hp = Math.max(0, e.hp - (b.dmg || CFG.slug.dmg));
+
+        // logika odbić
+        if (b.bouncesLeft > 0) {
+            b.bouncesLeft--;
+
+            const ang = Math.random() * Math.PI * 2;
+            b.vx = Math.cos(ang) * 700;
+            b.vy = Math.sin(ang) * 700;
+        } else {
+            // brak odbić – pocisk znika
+            b.life = 0;
+        }
+    }
+
+} else {
+    // ===== NORMALNY POCISK (wszystkie inne typy) =====
+// ❤️ LifeSlug – leczenie po trafieniu
+if (b.type === 'Life') {
+    S.player.hp = Math.min(S.player.maxHp, S.player.hp + 10);
+}
+
+    b.life = 0;
+}
+
+// po trafieniu kogokolwiek tym pociskiem w TEJ klatce nie sprawdzamy kolejnych wrogów
+break; // już trafił jednego wroga, nie sprawdzaj kolejnych
+      }   // zamyka: if (e.hp > 0 && circleHit(...))
+    }     // zamyka: for (const e of S.enemies)
+  }       // zamyka: if (b.owner === 'player')
+
+  // ======================================
+  // 2) Pociski wroga trafiają gracza
+  // ======================================
+  else if (b.owner === 'enemy') {
+
+
+    const p = S.player;
+
+    // trafienie gracza
+   if (circleHit(b.x, b.y, 10, p.x, p.y, p.r)) {
+// ⚡ SZOK ZWROTNY — działa TYLKO jeśli pocisk trafił gracza
+if (S.shockRetaliation > 0) {
+    if (Math.random() < S.shockRetaliation) {
+        if (b.ownerEnemy) {
+            b.ownerEnemy.stunned = Math.max(b.ownerEnemy.stunned || 0, 2);
+        }
+    }
+}
+
+  // jeśli gracz jest niewrażliwy — pocisk go ignoruje
+  if (S.invulnerable > 0) {
+      b.life = 0;
+      continue;
+  }
+// 🔥 enemyFlame – ognista ścieżka
+if (b.type === 'enemyFlame') {
+
+    if (!b._trailTimer) b._trailTimer = 0;
+    b._trailTimer -= dt;
+
+    if (b._trailTimer <= 0) {
+        b._trailTimer = 0.08;
+
+        if (!S.enemyFireTrail) S.enemyFireTrail = [];
+
+        S.enemyFireTrail.push({
+            x: b.x,
+            y: b.y,
+            r: 26,
+            life: 10,
+            tick: 1
+        });
+    }
+}
+// 💥 enemyBlast – wybuch po trafieniu lub gdy life się kończy
+if (b.owner === 'enemy' && b.type === 'enemyBlast') {
+
+    let exploded = false;
+
+    if (circleHit(b.x, b.y, 12, S.player.x, S.player.y, S.player.r)) {
+        exploded = true;
+        b.life = 0;
+    }
+
+    if (b.life <= 0 && !exploded) {
+        exploded = true;
+    }
+
+    if (exploded) {
+        if (!S.enemyExplosions) S.enemyExplosions = [];
+        S.enemyExplosions.push({
+            x: b.x,
+            y: b.y,
+            r: 130,
+            life: 0.25
+        });
+
+        if (circleHit(b.x, b.y, 130, S.player.x, S.player.y, S.player.r)) {
+            S.player.hp = Math.max(0, S.player.hp - 25);
+        }
+    }
+}
+
+  let incoming = b.dmg || CFG.enemy.dmg;
+
+// 🔰 EPIC UPGRADE — REDUKCJA DMG GDY STOISZ
+if (S.reduceDmgWhenStill && S.stillTimer > 1.0) {
+    incoming *= 0.75; // 75% dmg
+}
+
+p.hp = Math.max(0, p.hp - incoming);
+
+
+
+      // ⚡ paraliż tylko od pocisków shock-wroga
+      if (b.stun && b.fromShockEnemy) {
+        p.stunned = b.stun;
+      }
+
+      b.life = 0;
+    }
+
+
+
+  }
+}
+
+// czyszczenie
+S.bullets = S.bullets.filter(b => b.life > 0);
+S.enemies  = S.enemies.filter(e => e.hp > 0);
+
+
+// ---- POPRAWIONE PRZEJŚCIE FAL ----
+if (!S.between && S.enemies.length === 0) {
+
+    // fale 1–19 → zawsze nagroda
+    if (S.level < 19) {
+        showRewards();
+        return;
+    }
+
+    if (S.level === 19) {
+        showRewards();
+        return;
+    }
+
+    // fala 20 — NIE KOŃCZYMY gry na starcie!
+    if (S.level === 20) {
+
+        // boss2 jeszcze nie został wstawiony → czekaj
+        if (!S._bossSpawned20) return;
+
+        // boss 2 był, ale już nie żyje → koniec gry
+        endGame(true);
+        return;
+    }
+}
+
+
+
+
+
+
+  // przegrana
+  if(p.hp<=0){ endGame(false); }
+
+  updateHUD();
+  updateSlotCooldownOverlays();
+}
+
+function shootPlayer(type){
+  let dmg = CFG.slug.dmg;
+  let speed = CFG.slug.speed;
+  let img = imgSlugFly;
+  let applyStun = 0;
+  let applySlow = 0;
+// 🌿 Flora Elemental boost dla roślinnych slugs
+if (S.floraWalls && floraTypes.includes(type)) {
+    dmg *= 1.25;
+    speed *= 1.25;
+}
+
+  // BOOSTY OGNIA I WODY
+  if (S.fireBoost && fireSlugs.includes(type)) {
+      dmg = Math.floor(dmg * S.fireBoostDmg);
+      speed = Math.floor(speed * S.fireBoostSpeed);
+  }
+  if (S.waterBoost && waterSlugs.includes(type)) {
+      dmg = Math.floor(dmg * S.waterBoostDmg);
+      speed = Math.floor(speed * S.waterBoostSpeed);
+  }
+
+  // --- BLAST SLUG ---
+  if (type === 'Blast') {
+      dmg = 1;
+      speed = 600;
+      img = imgBlastSlugFly;
+  }
+else if (type === 'Flora') {
+
+    // cooldown + grafika
+    dmg = 0;
+    speed = 600;
+    img = imgFloraSlugFly;
+
+    // 10 sekund regeneracji
+    S.floraRegenTime = 10;
+    S.floraRegenTick = 0;
+
+    // Stwórz barierę
+    const barrier = {
+        x: S.player.x,
+        y: S.player.y,
+        r: 260,        // połowa WaterLegend maxR (520/2)
+        life: 10       // trwa 10 sekund
+    };
+
+    if (!S.floraWalls) S.floraWalls = [];
+    S.floraWalls.push(barrier);
+
+    // Pocisk istnieje tylko wizualnie
+    const ang = Math.atan2(
+        (S.mouse.screenY + S.cam.y) - S.player.y,
+        (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    S.bullets.push({
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: 0.5,
+        owner: 'player',
+        dmg: 0,
+        img,
+        type:'Flora'
+    });
+
+    return;
+}
+
+else if (type === 'Life') {
+    dmg = 10;
+    speed = 650;
+    img = imgLifeSlugFly;
+}
+
+else if (type === 'Mine') {
+  dmg = 0;
+  speed = 600;
+  img = imgMineSlugFly;
+
+  const ang = Math.atan2(
+    (S.mouse.screenY + S.cam.y) - S.player.y,
+    (S.mouse.screenX + S.cam.x) - S.player.x
+  );
+
+  const bullet = {
+    x: S.player.x,
+    y: S.player.y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    ang,
+    life: CFG.slug.life,
+    owner: 'player',
+    dmg: 0,
+    img,
+    type: 'MineDrop'
+  };
+bullet.dmg += S.slugBonus;
+  S.bullets.push(bullet);
+
+  // zostawianie min podczas lotu
+  bullet.mineTimer = 0;
+  return;
+}
+
+else if (type === 'Charge') {
+
+    dmg = 5;           // podstawowy dmg
+    speed = 600;       // normalna prędkość
+    img = imgChargeSlugFly;
+
+    // skracamy cooldown innych slugów
+    for (const it of S.inventory) {
+        if (!it) continue;
+        if (it.type === 'Charge') continue; // nie skracaj siebie samego
+
+        it.cd = Math.max(0, it.cd - 4);    // ← regeneracja cd o 4 sekundy
+    }
+
+    // strzał ChargeSluga jako normalny pocisk
+}
+
+else if (type === 'Vision') {
+    dmg = 5;
+speed = 600;
+img = imgVisionSlugFly;
+
+
+    // znajdź najbliższego wroga
+    let target = null;
+    let bestDist = Infinity;
+    for (const e of S.enemies) {
+        const d = Math.hypot(e.x - S.player.x, e.y - S.player.y);
+        if (d < bestDist) {
+            bestDist = d;
+            target = e;
+        }
+    }
+
+    // jeśli brak celu – leci jak normalny
+    const ang = target 
+        ? Math.atan2(target.y - S.player.y, target.x - S.player.x)
+        : Math.atan2(
+            (S.mouse.screenY + S.cam.y) - S.player.y,
+            (S.mouse.screenX + S.cam.x) - S.player.x
+        );
+
+    const bullet = {
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: 3,
+        owner: 'player',
+        dmg,
+        img,
+        type:'Vision',
+        homing: true,
+        target
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+
+    return;
+}
+
+  // --- WATER LEGEND ---
+  else if (type === 'WaterLegend') {
+
+      S.waterBoost = true;
+
+      const ang = Math.atan2(
+        (S.mouse.screenY + S.cam.y) - S.player.y,
+        (S.mouse.screenX + S.cam.x) - S.player.x
+      );
+
+      const bullet = {
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * 700,
+        vy: Math.sin(ang) * 700,
+        ang,
+        life: 2.1,
+        owner: 'player',
+        dmg: 0,    // Water Legend nigdy nie zadaje dmg przy trafieniu
+        img: imgWaterLegendFly,
+        type: 'WaterLegend'
+      };
+bullet.dmg += S.slugBonus;
+      S.bullets.push(bullet);
+      return;
+  }
+
+
+else if (type === 'Hydro') {
+
+    dmg = 10;
+    speed = 750;
+    img = imgHydroSlugFly;
+
+    const ang = Math.atan2(
+        (S.mouse.screenY + S.cam.y) - S.player.y,
+        (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: CFG.slug.life,
+        owner:'player',
+        dmg,
+        img,
+        type:'Hydro'
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+    return;
+}
+
+
+
+else if (type === 'Gas') {
+    dmg = 10;
+    speed = 650;
+    img = imgGasSlugFly;
+
+    const ang = Math.atan2(
+      (S.mouse.screenY + S.cam.y) - S.player.y,
+      (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+      x: S.player.x,
+      y: S.player.y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      ang,
+      life: CFG.slug.life,
+      owner:'player',
+      dmg,
+      img,
+      type:'Gas'
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+    return;
+}
+else if (type === 'FireElemental') {
+
+    dmg = 50;                // legendarny dmg
+    speed = 700;
+    img = imgFireElementalFly;
+
+    // aktywuj boost
+    S.fireBoost = true;
+
+    const burnDuration = 10;
+
+    const ang = Math.atan2(
+      (S.mouse.screenY + S.cam.y) - S.player.y,
+      (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+      x: S.player.x,
+      y: S.player.y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      ang,
+      life: CFG.slug.life,
+      owner:'player',
+      dmg,
+      img,
+      type:'FireElemental'
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+
+    const trailInterval = setInterval(() => {
+      createFireElementalTrail(bullet.x, bullet.y, burnDuration);
+    }, 20);
+
+    const stop = setInterval(() => {
+      if (bullet.life <= 0) {
+        clearInterval(trailInterval);
+        clearInterval(stop);
+      }
+    }, 100);
+
+    return;
+}
+
+else if (type === 'Flame') {
+    dmg = 35;
+    speed = 700;
+    img = imgFlameSlugFly;
+
+    const burnDuration = 10;
+
+    const ang = Math.atan2(
+      (S.mouse.screenY + S.cam.y) - S.player.y,
+      (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+      x: S.player.x,
+      y: S.player.y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      ang,
+      life: CFG.slug.life,
+      owner: 'player',
+      dmg,
+      img,
+      type: 'Flame'
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+
+    // 🔥 ognisty ślad
+    const trailInterval = setInterval(() => {
+      createFireTrail(bullet.x, bullet.y, burnDuration);
+    }, 50);
+
+    const stopTrail = setInterval(() => {
+      if (bullet.life <= 0) {
+        clearInterval(trailInterval);
+        clearInterval(stopTrail);
+      }
+    }, 100);
+
+    return;
+}
+
+else if (type === 'Toxic') {
+    dmg = 1;
+    speed = 650;
+    img = imgToxicSlugFly;
+}
+else if (type === 'Tri') {
+    dmg = Math.max(1, 2 - (S.slugPenalty || 0));  // minimalnie 1 dmg
+    speed = 800;
+    img = imgTriSlugFly;
+}
+
+
+else if (type === 'Shadow') {
+    dmg = 5;
+    speed = 700;
+    img = imgShadowSlugFly;
+
+    // 3 sekundy nietykalności
+    S.invulnerable = 3;
+}
+
+else if (type === 'Flash') {
+    dmg = 20;
+    speed = 700;
+    img = imgFlashSlugFly;
+
+    let dur = 3;
+    if (S.flashShorter) dur -= 1.5; // skrócenie dla Oświetlacza
+
+    flashWhite(dur);
+}
+
+
+else if (type === 'Spike') {
+    dmg = 25;            // moc głównego uderzenia
+    speed = 750;
+    img = imgSpikeSlugFly;
+
+    const maxRange = 400; // trochę większy niż MagnetSlug
+    const startX = S.player.x;
+    const startY = S.player.y;
+
+    const ang = Math.atan2(
+        (S.mouse.screenY + S.cam.y) - S.player.y,
+        (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: CFG.slug.life,
+        owner:'player',
+        dmg,
+        img,
+        type:'Spike',
+        startX,
+        startY,
+        maxRange
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+    return;
+}
+
+else if (type === 'Portal') {
+    dmg = 20;
+    speed = 600;
+    img = imgPortalSlugFly;
+
+    const maxRange = 450;
+    const startX = S.player.x;
+    const startY = S.player.y;
+
+    const ang = Math.atan2(
+        (S.mouse.screenY + S.cam.y) - S.player.y,
+        (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: CFG.slug.life,
+        owner: 'player',
+        dmg,
+        img,
+        type: 'Portal',
+        startX,
+        startY,
+        maxRange
+    };
+
+    bullet.dmg += S.slugBonus;  // ← TERAZ DZIAŁA
+
+    S.bullets.push(bullet);
+    return;
+}
+
+
+
+else if (type === 'Gummy') {
+    dmg = 20;
+    speed = 700;
+    img = imgGummySlugFly;
+
+    const ang = Math.atan2(
+      (S.mouse.screenY + S.cam.y) - S.player.y,
+      (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+S.bullets.push({
+    x: S.player.x,
+    y: S.player.y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    ang,
+    life: 3,
+    owner:'player',
+    dmg,
+    img,
+    type:'Gummy',
+    bouncesLeft: 4,
+    hitEnemies: []   // ← NOWE
+});
+
+
+    return;
+}
+
+else if (type === 'Herb') {
+    dmg = 10;                   // zadaje 10 dmg
+    speed = 300;                // niska prędkość
+    img = imgHerbSlugFly;
+
+    // aktywuj regenerację
+    S.herbRegenTime = 30;        // 30 sekund działania
+    S.herbRegenTick = 0;         // licznik 2 sekund
+
+    // nie wracaj — slug dalej ma generować standardowy pocisk
+}
+else if (type === 'Magnet') {
+    dmg = 15;                    // niewielki dmg
+    speed = 500;                 // wolniejszy
+    img = imgMagnetSlugFly;
+
+    // magnetyczny zasięg (ok. 350 px)
+    const maxRange = 350;
+
+    // zapamiętanie punktu startowego
+    const startX = S.player.x;
+    const startY = S.player.y;
+
+    // pocisk
+    const ang = Math.atan2(
+        (S.mouse.screenY + S.cam.y) - S.player.y,
+        (S.mouse.screenX + S.cam.x) - S.player.x
+    );
+
+    const bullet = {
+        x: S.player.x,
+        y: S.player.y,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        ang,
+        life: CFG.slug.life,
+        owner:'player',
+        dmg,
+        img,
+        type:'Magnet',
+        startX,
+        startY,
+        maxRange
+    };
+bullet.dmg += S.slugBonus;
+    S.bullets.push(bullet);
+    return;
+}
+
+else if (type === 'Bubble') {
+  dmg = 0;                 // ten slug sam nie zadaje dmg
+  speed = 6 * 100;
+  img = imgBubbleSlugFly;
+
+}
+else if (type === 'Rhino') {
+    dmg = 30;
+    speed = 900;
+    img = imgRhinoSlugFly;
+}
+  // --- FAST SLUG ---
+  else if (type === 'Fast') {
+      dmg = 1;
+      speed = 8 * 100;
+      img = imgFastSlugFly;
+  }
+  // --- ARROW ---
+  else if (type === 'Arrow') {
+      dmg = 10;
+      speed *= 1.5;
+      img = imgArrowSlugFly;
+  }
+  // --- HEAL ---
+  else if (type === 'Heal') {
+      dmg = 5;
+      speed *= 0.8;
+      img = imgHealSlugFly;
+      S.player.hp = Math.min(S.player.maxHp, S.player.hp + 5);
+  }
+  // --- SHOCK ---
+  else if (type === 'Shock') {
+      dmg = 20;
+      speed = 700;
+      img = imgShockSlugFly;
+      applyStun = 2;
+  }
+
+else if (type === 'Frost') {
+  dmg = 20;
+  speed = 4 * 100;
+  img = imgFrostSlugFly;
+
+  // 🧊 FrostSlug — zostawia lodowy ślad za lecącym pociskiem
+  const frostDuration = 8;
+
+
+  // Stwórz pocisk
+  const ang = Math.atan2(
+    (S.mouse.screenY + S.cam.y) - S.player.y,
+    (S.mouse.screenX + S.cam.x) - S.player.x
+  );
+
+  const bullet = {
+  id: Math.random().toString(36).slice(2), // 🔹 unikalny identyfikator pocisku
+  x: S.player.x,
+  y: S.player.y,
+  vx: Math.cos(ang) * speed,
+  vy: Math.sin(ang) * speed,
+  ang,
+  life: CFG.slug.life,
+  owner: 'player',
+  dmg,
+  img,
+  frostOwner: true // oznacza, że to slug, który tworzy lód
+};
+
+bullet.dmg += S.slugBonus;
+  S.bullets.push(bullet);
+
+  // ❄️ zostawia lodowy ślad podczas lotu
+  const trailInterval = setInterval(() => {
+    createIceWall(bullet.x, bullet.y, frostDuration, bullet.id);
+
+  }, 120);
+
+  // zatrzymaj tworzenie śladu, gdy pocisk zniknie
+  const stopTrail = setInterval(() => {
+    if (bullet.life <= 0) {
+      clearInterval(trailInterval);
+      clearInterval(stopTrail);
+    }
+  }, 100);
+  
+  return; // zakończ funkcję, bo pocisk już dodano
+}
+
+
+
+else if (type === 'Web') {
+  dmg = 20;
+  speed = 4 * 100;      // "szybkość 4" — skala gry (dopasuj, jeśli chcesz)
+  img = imgWebSlugFly;
+  applySlow = 10;       // spowolnienie wroga na 10s
+}
+else if (type === 'Swift') {
+  dmg = 15;
+  speed = 15 * 100; // "szybkość 15"
+  img = imgSwiftSlugFly;
+
+  // efekt przyśpieszenia gracza
+
+  S.player.speedBoostTimer = 7;
+  S.player.speedBoostAmount = 1.5; // 50% więcej prędkości
+  S.player.speed = CFG.player.speed * S.player.speedBoostAmount;
+}
+else if (type === 'Stich') {
+  dmg = 30;
+  speed = 8 * 100;
+  img = imgStichSlugFly;
+}
+
+
+
+else if (type === 'Slow') {
+  dmg = 20;
+  speed = 650;
+  img = imgSlowSlugFly;
+
+  // efekt spowolnienia gracza
+  if (!S.player.slowTimer || S.player.slowTimer <= 0) {
+    S.player.speed /= 2;            // zmniejsz prędkość o połowę
+    S.player.slowTimer = 5;         // trwa 5 sekund
+  }
+}
+
+
+  dmg += S.slugBonus; // ← DODAJ TO TUTAJ
+if (S.slugPenalty && type !== 'Shock') {
+  dmg = Math.max(0, dmg - S.slugPenalty);
+}
+
+  const ang = Math.atan2(
+    (S.mouse.screenY + S.cam.y) - S.player.y,
+    (S.mouse.screenX + S.cam.x) - S.player.x
+  );
+
+
+S.bullets.push({
+    x: S.player.x, 
+    y: S.player.y,
+    vx: Math.cos(ang) * speed,
+    vy: Math.sin(ang) * speed,
+    ang,
+    life: CFG.slug.life,
+    owner: 'player',
+    dmg,
+    img,
+    stun: applyStun,
+    slow: applySlow,
+    type: type   // ← DODANE, KONIECZNIE!
+});
+
+}
+// Draw
+function draw(){
+  // tło z kratką
+  g.clearRect(0,0,canvas.width,canvas.height);
+  g.fillStyle = '#46e283'; g.fillRect(0,0,canvas.width,canvas.height);
+  const cell=80; g.save(); g.translate(-(S.cam.x%cell), -(S.cam.y%cell)); g.strokeStyle='rgba(255,255,255,.22)';
+  for(let x=-cell;x<canvas.width+cell;x+=cell){ g.beginPath(); g.moveTo(x,-cell); g.lineTo(x,canvas.height+cell); g.stroke(); }
+  for(let y=-cell;y<canvas.height+cell;y+=cell){ g.beginPath(); g.moveTo(-cell,y); g.lineTo(canvas.width+cell,y); g.stroke(); }
+  g.restore();
+
+
+
+  // warstwa świata
+  g.save(); g.translate(-S.cam.x,-S.cam.y);
+
+  // linia celowania
+  g.strokeStyle='rgba(255,255,255,.9)'; g.lineWidth=1.5;
+  const ang = Math.atan2((S.mouse.screenY+S.cam.y)-S.player.y,(S.mouse.screenX+S.cam.x)-S.player.x);
+  const len = 500;
+  g.beginPath(); g.moveTo(S.player.x, S.player.y); g.lineTo(S.player.x+Math.cos(ang)*len, S.player.y+Math.sin(ang)*len); g.stroke();
+
+  // pociski
+  for(const b of S.bullets){
+    g.save(); g.translate(b.x,b.y); g.rotate(b.ang);
+    const size = CFG.slug.size || 24;
+    const img = b.img || imgSlugFly;
+    if(img.complete && img.naturalWidth>0){
+      g.drawImage(img, -size/2, -size/2, size, size*0.75);
+    } else {
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(0,0,size/3,0,Math.PI*2); g.fill();
+    }
+    g.restore();
+  }
+// ✨ RYSOWANIE MIN (prawidłowe miejsce)
+if (S.mines) {
+  for (const m of S.mines) {
+    g.save();
+    g.translate(m.x, m.y);
+
+    const pulse = 0.5 + 0.5 * Math.sin(S.time * 10);
+    g.globalAlpha = 0.6 + 0.4 * pulse;
+
+    if (imgMine.complete) {
+      g.drawImage(imgMine, -20, -20, 40, 40);
+    } else {
+      g.fillStyle = `rgba(255, ${50 * pulse}, ${50 * pulse}, 1)`;
+      g.beginPath();
+      g.arc(0, 0, 20, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    g.restore();
+  }
+}
+
+// 💥 enemy explosions
+if (S.enemyExplosions) {
+  for (const ex of S.enemyExplosions) {
+    const a = ex.life / 0.25;
+    g.fillStyle = `rgba(255,100,0,${a})`;
+    g.beginPath();
+    g.arc(ex.x, ex.y, ex.r, 0, Math.PI*2);
+    g.fill();
+    ex.life -= 0.02;
+  }
+  S.enemyExplosions = S.enemyExplosions.filter(e => e.life > 0);
+}
+if (S.waterWaves) {
+  for (const w of S.waterWaves) {
+    const a = w.life;
+
+    g.fillStyle = `rgba(${w.color.r},${w.color.g},${w.color.b},${0.2 * a})`;
+    g.beginPath();
+    g.arc(w.x, w.y, w.r, 0, Math.PI*2);
+    g.fill();
+
+    g.strokeStyle = `rgba(${w.color.r+20},${w.color.g+20},${w.color.b+20},${0.7 * a})`;
+    g.lineWidth = 4;
+    g.stroke();
+  }
+}
+// 🌿 Flora — zielona bariera
+if (S.floraWalls) {
+    for (const w of S.floraWalls) {
+
+        const alpha = Math.max(0, w.life / 10);
+
+g.fillStyle = `rgba(0,180,50,${0.18 * alpha})`;   // ciemniejsza zieleń
+
+
+        g.beginPath();
+        g.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+        g.fill();
+
+        g.strokeStyle = `rgba(0,255,120,${0.9 * alpha})`;
+        g.lineWidth = 4;
+        g.stroke();
+
+        w.life -= 0.016;
+    }
+
+    S.floraWalls = S.floraWalls.filter(w => w.life > 0);
+}
+
+
+// 🔥 wrogi ogień
+if (S.enemyFireTrail) {
+  for (const t of S.enemyFireTrail) {
+    const a = t.life / 3;
+    g.fillStyle = `rgba(255,40,0,${0.25 * a})`;
+    g.beginPath();
+    g.arc(t.x, t.y, t.r, 0, Math.PI*2);
+    g.fill();
+    g.strokeStyle = `rgba(255,200,50,${0.7 * a})`;
+    g.lineWidth = 3;
+    g.stroke();
+  }
+}
+
+// 🔥🔥 FIRE ELEMENTAL — MEGA OGIEŃ
+if (S.fireElementalTrail) {
+  for (const t of S.fireElementalTrail) {
+    const alpha = Math.max(0, t.life / 10);
+    g.fillStyle = `rgba(255,40,0,${0.25 * alpha})`;
+    g.beginPath();
+    g.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+    g.fill();
+
+    g.strokeStyle = `rgba(255,200,50,${1 * alpha})`;
+    g.lineWidth = 4;
+    g.stroke();
+  }
+}
+
+// ☣️ GasSlug — trująca chmura
+if (S.gasClouds) {
+  for (const c of S.gasClouds) {
+    const alpha = Math.max(0, c.life / 6);
+    g.fillStyle = `rgba(0, 180, 0, ${0.15 * alpha})`;
+    g.beginPath();
+    g.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+    g.fill();
+
+    g.strokeStyle = `rgba(0, 255, 0, ${0.5 * alpha})`;
+    g.lineWidth = 3;
+    g.stroke();
+  }
+}
+
+// 🔥 FlameSlug — ognisty ślad
+if (S.fireTrail) {
+  for (const t of S.fireTrail) {
+    const alpha = Math.max(0, t.life / 10);
+    g.fillStyle = `rgba(255,80,0,${0.35 * alpha})`;
+    g.beginPath();
+    g.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+    g.fill();
+
+    g.strokeStyle = `rgba(255,160,40,${0.8 * alpha})`;
+    g.lineWidth = 2;
+    g.stroke();
+  }
+}
+
+if (S.explosions) {
+  for (const ex of S.explosions) {
+    const alpha = ex.life / 0.25;
+    g.fillStyle = `rgba(255,120,0,${alpha})`;
+    g.beginPath();
+    g.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
+    g.fill();
+    ex.life -= 0.02;
+  }
+  S.explosions = S.explosions.filter(e => e.life > 0);
+}
+
+// Lodowy ślad FrostSluga
+if (S.iceTrail) {
+  for (const t of S.iceTrail) {
+    const alpha = Math.max(0, t.life / 10); // stopniowe znikanie
+    g.fillStyle = `rgba(150,220,255,${0.25 * alpha})`;
+    g.beginPath();
+    g.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = `rgba(200,240,255,${0.7 * alpha})`;
+    g.lineWidth = 2;
+    g.stroke();
+  }
+}
+
+
+
+
+// wrogowie
+for (const e of S.enemies) {
+  g.save();
+  g.translate(e.x, e.y);
+
+
+
+
+ // 🧟 Sprite wroga
+if (e.type === 'arrow') {
+  if (imgEnemyArrow.complete && imgEnemyArrow.naturalWidth > 0) {
+    g.drawImage(imgEnemyArrow, -36, -36, 72, 72);
+  } else {
+    g.fillStyle = '#ffa500';
+    g.beginPath();
+    g.arc(0, 0, e.r, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+else if (e.type === 'flamer') {
+    if (imgFlamer.complete && imgFlamer.naturalWidth > 0) {
+        g.drawImage(imgFlamer, -36, -36, 72, 72);
+    } else {
+        g.fillStyle = '#ff5500'; 
+        g.beginPath();
+        g.arc(0, 0, e.r, 0, Math.PI*2);
+        g.fill();
+    }
+}
+
+else if (e.type === 'def') {
+    if (imgDefEnemy.complete && imgDefEnemy.naturalWidth > 0) {
+        g.drawImage(imgDefEnemy, -36, -36, 72, 72);
+    } else {
+        g.fillStyle = '#6688ff';
+        g.beginPath();
+        g.arc(0, 0, e.r, 0, Math.PI*2);
+        g.fill();
+    }
+}
+
+else if (e.type === 'melee') {
+    if (imgEnemySword.complete) {
+        g.drawImage(imgEnemySword, -36, -36, 72, 72);
+    } else {
+        g.fillStyle = '#cc0000';
+        g.beginPath();
+        g.arc(0, 0, e.r, 0, Math.PI * 2);
+        g.fill();
+    }
+}
+else if (e.type === 'boss2') {
+  if (imgBoss2.complete && imgBoss2.naturalWidth > 0) {
+    g.drawImage(imgBoss2, -36, -36, 72, 72);
+  } else {
+    g.fillStyle = '#ff8800';
+    g.beginPath();
+    g.arc(0, 0, e.r, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+else if (e.type === 'shock') {
+  if (imgEnemyShock.complete && imgEnemyShock.naturalWidth > 0) {
+    g.drawImage(imgEnemyShock, -36, -36, 72, 72);
+  } else {
+    g.fillStyle = '#00ccff'; // kolor awaryjny
+    g.beginPath();
+    g.arc(0, 0, e.r, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+else if (e.type === 'boss') {
+  if (imgBoss.complete && imgBoss.naturalWidth > 0) {
+    g.drawImage(imgBoss, -36, -36, 72, 72);
+  } else {
+    g.fillStyle = '#ffcc00'; // awaryjny kolor bossa
+    g.beginPath();
+    g.arc(0, 0, e.r, 0, Math.PI * 2);
+    g.fill();
+  }
+
+}
+
+else {
+  if (imgEnemy.complete && imgEnemy.naturalWidth > 0) {
+    g.drawImage(imgEnemy, -36, -36, 72, 72);
+  } else {
+    g.fillStyle = '#ff6b6b';
+    g.beginPath();
+    g.arc(0, 0, e.r, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+
+// 🔵 NIEBIESKA POŚWIATA (paraliż)
+if (e.stunned && e.stunned > 0) {
+  const t = Math.min(1, e.stunned / 2);
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  g.shadowBlur = 30;
+  g.shadowColor = 'rgba(120,200,255,0.9)';
+  g.fillStyle = `rgba(100,170,255,${0.2 * t})`;
+  g.beginPath();
+  g.arc(0, 0, e.r + 14, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
+// 🟣 FIOLETOWA POŚWIATA (spowolnienie WebSlug)
+if (e.slow && e.slow > 0) {
+  const t = Math.min(1, e.slow / 10);
+  g.save();
+  g.globalCompositeOperation = 'screen';
+  g.shadowBlur = 60;
+  g.shadowColor = 'rgba(255,0,255,1)';
+  g.fillStyle = `rgba(200,0,255,${0.4 * t})`;
+  g.beginPath();
+  g.arc(0, 0, e.r + 16, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+  // ❤️ Pasek HP
+  const w = 46, h = 6;
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  g.fillRect(-w / 2, -e.r - 18, w, h);
+  const pct = e.hp / e.maxHp;
+  g.fillStyle = '#ff6666';
+  g.fillRect(-w / 2, -e.r - 18, w * pct, h);
+  g.fillStyle = '#ffecec';
+  g.font = '12px Segoe UI';
+  g.textAlign = 'center';
+  g.fillText(`${e.hp}/${e.maxHp}`, 0, -e.r - 24);
+
+  g.restore();
+}
+
+
+// gracz
+const p = S.player;
+g.save();
+g.translate(p.x, p.y);
+
+// 🔵 Poświata gdy gracz jest sparaliżowany
+if (p.stunned && p.stunned > 0) {
+  const pulse = 0.9 + 0.1 * Math.sin(S.time * 15);
+  const radius = p.r + 20 * pulse;
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  g.beginPath();
+  g.shadowBlur = 40;
+  g.shadowColor = 'rgba(120,200,255,0.9)';
+  g.fillStyle = 'rgba(100,170,255,0.25)';
+  g.arc(0, 0, radius, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+if (S.invulnerable > 0) {
+  g.globalAlpha = 0.35;  // półprzezroczysty
+}
+// 🛡️ Szara obwódka gdy działa Kamienna Postawa
+if (S.reduceDmgWhenStill && S.stillTimer >= 1.0) {
+    g.save();
+    g.strokeStyle = 'rgba(180,180,180,0.9)';
+    g.lineWidth = 6;
+    g.beginPath();
+    g.arc(0, 0, p.r + 12, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+}
+
+// 🧍 Sprite gracza
+if (currentPlayerImg.complete && currentPlayerImg.naturalWidth > 0) {
+  g.drawImage(currentPlayerImg, -36, -36, 72, 72);
+} else {
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.arc(0, 0, p.r, 0, Math.PI * 2);
+  g.fill();
+}
+
+
+  // HP bar (zielony)
+  const w=46,h=6; g.fillStyle='rgba(0,0,0,.55)'; g.fillRect(-w/2,-p.r-20,w,h);
+  const pct=p.hp/p.maxHp; g.fillStyle='#66ff99'; g.fillRect(-w/2,-p.r-20,w*pct,h);
+  g.fillStyle='#e8fff1'; g.font='12px Segoe UI'; g.textAlign='center'; g.fillText(`${p.hp}/${p.maxHp}`,0,-p.r-26);
+  g.restore();
+
+  g.restore(); // end world layer
+}
+g.globalAlpha = 1;
+
+
+// HUD + slots
+function updateHUD(){ ui.hp.textContent = `${S.player.hp}/${S.player.maxHp}`; ui.lvl.textContent = S.level; ui.rem.textContent = S.enemies.length; }
+
+function renderSlots(){
+  ui.slotBar.innerHTML='';
+  for(let i=0;i<S.maxSlots;i++){
+    const el = document.createElement('div'); el.className='slot'+(i<S.slots?'':' locked')+(i===S.activeSlot?' active':'');
+    if(S.inventory[i] && S.inventory[i].type==='Normal'){ const im=document.createElement('img'); im.src=imgSlugIcon.src; el.appendChild(im); }
+    if(S.inventory[i] && S.inventory[i].type==='Arrow'){ const im=document.createElement('img'); im.src=imgArrowSlug.src; el.appendChild(im); }
+    if(S.inventory[i] && S.inventory[i].type==='Heal'){ const im=document.createElement('img'); im.src=imgHealSlug.src; el.appendChild(im); }
+if(S.inventory[i] && S.inventory[i].type==='Fast'){ 
+  const im = document.createElement('img'); 
+  im.src = imgFastSlug.src; 
+  el.appendChild(im); 
+}
+if (S.inventory[i] && S.inventory[i].type === 'Flora') {
+    const im = document.createElement('img');
+    im.src = imgFloraSlug.src;
+    el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Portal') {
+  const im = document.createElement('img');
+  im.src = imgPortalSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Life') {
+    const im = document.createElement('img');
+    im.src = imgLifeSlug.src;
+    el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Vision') {
+    const im = document.createElement('img');
+    im.src = imgVisionSlug.src;
+    el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Charge') {
+    const im = document.createElement('img');
+    im.src = imgChargeSlug.src;
+    el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Mine') {
+    const im = document.createElement('img');
+    im.src = imgMineSlug.src;
+    el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Hydro') {
+  const im = document.createElement('img');
+  im.src = imgHydroSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'FireElemental') {
+  const im = document.createElement('img');
+  im.src = imgFireElemental.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'WaterLegend') {
+  const im = document.createElement('img');
+  im.src = imgWaterLegend.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Gas') {
+  const im = document.createElement('img');
+  im.src = imgGasSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Toxic') {
+  const im = document.createElement('img');
+  im.src = imgToxicSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Flame') {
+  const im = document.createElement('img');
+  im.src = imgFlameSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Tri') {
+    const im = document.createElement('img');
+    im.src = imgTriSlug.src;
+    el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Flash') {
+  const im = document.createElement('img');
+  im.src = imgFlashSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Shadow') {
+  const im = document.createElement('img');
+  im.src = imgShadowSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Spike') {
+  const im = document.createElement('img');
+  im.src = imgSpikeSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Slow') {
+  const im = document.createElement('img');
+  im.src = imgSlowSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Herb') {
+  const im = document.createElement('img');
+  im.src = imgHerbSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Magnet') {
+  const im = document.createElement('img');
+  im.src = imgMagnetSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Rhino') {
+  const im = document.createElement('img');
+  im.src = imgRhinoSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Blast') {
+  const im = document.createElement('img');
+  im.src = imgBlastSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Bubble') {
+  const im = document.createElement('img');
+  im.src = imgBubbleSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Stich') {
+  const im = document.createElement('img');
+  im.src = imgStichSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Gummy') {
+  const im = document.createElement('img');
+  im.src = imgGummySlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Frost') {
+  const im = document.createElement('img');
+  im.src = imgFrostSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type === 'Web') {
+  const im = document.createElement('img');
+  im.src = imgWebSlug.src;
+  el.appendChild(im);
+}
+
+if (S.inventory[i] && S.inventory[i].type==='Shock'){
+  const im = document.createElement('img');
+  im.src = imgShockSlug.src;
+  el.appendChild(im);
+}
+if (S.inventory[i] && S.inventory[i].type === 'Swift') {
+  const im = document.createElement('img');
+  im.src = imgSwiftSlug.src;
+  el.appendChild(im);
+}
+// najpierw reset
+el.style.boxShadow = 'none';
+el.style.border = '';
+
+const inv = S.inventory[i];
+
+// 🔥 Fire boost
+if (inv && S.fireBoost && fireSlugs.includes(inv.type)) {
+    el.style.boxShadow = '0 0 12px 5px rgba(80,170,255,0.9)';
+    el.style.border = '2px solid #4db8ff';
+}
+
+// 💧 Water boost
+if (inv && S.waterBoost && waterSlugs.includes(inv.type)) {
+    el.style.boxShadow = '0 0 12px 5px rgba(100,180,255,0.9)';
+    el.style.border = '2px solid #5dc9ff';
+}
+
+// 🌿 Flora boost — IDENTYCZNA NIEBIESKA OBRÓDKA jak inne elementale
+if (inv && S.floraBoost && floraTypes.includes(inv.type)) {
+    el.style.boxShadow = '0 0 12px 5px rgba(100,180,255,0.9)';
+    el.style.border = '2px solid #5dc9ff';
+}
+
+
+// 🔵 AUTORSTWO WATER BOOST — sprawdź czy gracz ma WaterLegend
+let hasWaterLegend = false;
+for (const it of S.inventory) {
+    if (it && it.type === 'WaterLegend') {
+        hasWaterLegend = true;
+        break;
+    }
+}
+// 🌿 AUTODZIAŁANIE FLORA BOOST
+let hasFlora = false;
+for (const it of S.inventory) {
+    if (it && it.type === 'Flora') {
+        hasFlora = true;
+        break;
+    }
+}
+S.floraBoost = hasFlora;
+
+// aktywuj/dezaktywuj buff
+S.waterBoost = hasWaterLegend;
+// 🔥 AUTODZIAŁANIE FIRE BOOST — sprawdź czy FireElemental jest w ekipie
+let hasFireElemental = false;
+for (const it of S.inventory) {
+    if (it && it.type === 'FireElemental') {
+        hasFireElemental = true;
+        break;
+    }
+}
+
+// włącz/wyłącz buff ognia
+S.fireBoost = hasFireElemental;
+
+
+
+    const num=document.createElement('div'); num.className='num'; num.textContent=(i+1)%10; el.appendChild(num);
+    const ov=document.createElement('div'); ov.className='cdOverlay'; const bar=document.createElement('div'); bar.className='cdBar'; ov.appendChild(bar); el.appendChild(ov);
+    el.onclick = ()=>{ S.activeSlot=i; renderSlots(); };
+    ui.slotBar.appendChild(el);
+  }
+  updateSlotCooldownOverlays();
+}
+
+function updateSlotCooldownOverlays(){
+  const children = ui.slotBar.children;
+  for(let i=0;i<children.length;i++){
+    const el=children[i]; const ov=el.querySelector('.cdOverlay'); const bar=el.querySelector('.cdBar'); const it=S.inventory[i];
+    const usable = i < S.slots;
+    if(!it || !usable){ ov.style.display='none'; continue; }
+    if(it.cd>0){ ov.style.display='block'; const pct = 1 - (it.cd/it.cdMax); bar.style.width = Math.round(pct*100)+'%'; }
+    else { ov.style.display='none'; bar.style.width='100%'; }
+  }
+}
+
+// Rewards
+const REW = {
+  addArrowSlug: { key:'addArrowSlug', title:'Dodaj ArrowSluga' },
+  addSlug: { key:'addSlug', title:'Dodaj NormalSluga' },
+  addSlot: { key:'addSlot', title:'Nowy slot' },
+  cdMinus: { key:'cdMinus', title:'Szybszy cooldown (-2s)' },
+  addHealSlug: { key:'addHealSlug', title:'Dodaj HealSluga' },
+  addMaxHP: { key:'addMaxHP', title:'Żelazne Serce (+10 HP)' },
+addFastSlug: { key:'addFastSlug', title:'Dodaj FastSluga' },
+  addSlugDmg: { key:'addSlugDmg', title:'Ulepszenie ataku śluzaków (+5 dmg)' },
+addShockSlug: { key:'addShockSlug', title:'Dodaj ShockSluga' },
+addSlowSlug: { key:'addSlowSlug', title:'Dodaj DoggySluga' },
+addWebSlug: { key: 'addWebSlug', title: 'Dodaj WebSluga' },
+addSwiftSlug: { key: 'addSwiftSlug', title: 'Dodaj SwiftSluga' },
+  // --- NOWE ULEPSZENIA UNCOMMON ---
+  addSlot2: { key:'addSlot2', title:'Więcej slotów (+2)' },
+  cdMinus2: { key:'cdMinus2', title:'Turbo cooldown (-3s)' },
+  addMaxHP2: { key:'addMaxHP2', title:'Tytanowe Serce (+15 HP)' },
+  addSlugDmg2: { key:'addSlugDmg2', title:'Mega Ulepszenie ataku (+7 dmg)' },
+addBubbleSlug: { key:'addBubbleSlug', title:'Dodaj BubbleSluga' },
+shockRetaliationU: { key:'shockRetaliationU', title:'Wstrząs Zwrotny (+5%)' },
+shockRetaliationE: { key:'shockRetaliationE', title:'Epicki Wstrząs Zwrotny (+10%)' },
+addRhinoSlug: { key:'addRhinoSlug', title:'Dodaj RhinoSluga (EPIC)' },
+addHerbSlug: { key:'addHerbSlug', title:'Dodaj HerbSluga' },
+addMagnetSlug: { key:'addMagnetSlug', title:'Dodaj MagnetSluga (EPIC)' },
+addGummySlug: { key:'addGummySlug', title:'Dodaj GummySluga' },
+addPortalSlug: { key:'addPortalSlug', title:'Dodaj PortalSluga' },
+addSpikeSlug: { key:'addSpikeSlug', title:'Dodaj SpikeSluga (EPIC)' },
+addFlashSlug: { key:'addFlashSlug', title:'Dodaj FlashSluga' },
+addShadowSlug: { key:'addShadowSlug', title:'Dodaj ShadowSluga (EPIC)' },
+reduceDmgWhenStill: { key:'reduceDmgWhenStill', title:'Kamienna Postawa (EPIC)' },
+addToxicSlug: { key:'addToxicSlug', title:'Dodaj ToxicSluga' },
+addTriSlug: { key:'addTriSlug', title:'Dodaj TriSluga' },
+addFlameSlug: { key:'addFlameSlug', title:'Dodaj FlameSluga' },
+addGasSlug: { key:'addGasSlug', title:'Dodaj GasSluga' },
+addFireElemental: { key:'addFireElemental', title:'🔥 Fire Elemental (LEGEND)' },
+addHydroSlug: { key:'addHydroSlug', title:'Dodaj HydroSluga' },
+addWaterLegend: { key:'addWaterLegend', title:'💧 Water Elemental (LEGEND)' },
+addVisionSlug: { key:'addVisionSlug', title:'Dodaj VisionSluga' },
+addChargeSlug: { key:'addChargeSlug', title:'Dodaj ChargeSluga' },
+addMineSlug: { key:'addMineSlug', title:'Dodaj MineSluga' },
+addLifeSlug: { key:'addLifeSlug', title:'Dodaj LifeSluga' },
+addFloraSlug: { key:'addFloraSlug', title:'Dodaj FloraElemental' },
+
+addFrostSlug: { key:'addFrostSlug', title:'Dodaj FrostSluga' },
+addStichSlug: { key:'addStichSlug', title:'Dodaj CatSluga' },
+addBlastSlug: { key:'addBlastSlug', title:'Dodaj BlastSluga' },
+addSlotEpic:   { key:'addSlotEpic', title:'Ultra Slot (+3)' },
+cdMinusEpic:   { key:'cdMinusEpic', title:'Superszybki cooldown (-5s)' },
+addMaxHPEpic:  { key:'addMaxHPEpic', title:'Adamantytowe Serce (+25 HP)' },
+addSlugDmgEpic:{ key:'addSlugDmgEpic', title:'Przepotężne uderzenie (+12 dmg)' },
+speedBoostU: { key:'speedBoostU', title:'Zwinność (+10% szybkości)' },
+speedBoostE: { key:'speedBoostE', title:'Błyskawiczna Zwinność (+20% szybkości)' },
+addMaxHPLegend:   { key:'addMaxHPLegend',   title:'💛 Niezniszczalne Serce (+50 HP)' },
+addSlotLegend:    { key:'addSlotLegend',    title:'💛 Legendarny Slot (+4)' },
+cdMinusLegend:    { key:'cdMinusLegend',    title:'💛 Mistyczny cooldown (-8s)' },
+addSlugDmgLegend: { key:'addSlugDmgLegend', title:'💛 Super Moc (+20 dmg)' },
+speedBoostLegend: { key:'speedBoostLegend', title:'💛 Błyskawica (+30% szybkości)' },
+dashAbility: { key: 'dashAbility', title: 'Dash (10s cooldown)' },
+
+
+};
+function showRewards() {
+
+
+
+
+  S.running = false;
+  S.between = true;
+  ui.rewardChoices.innerHTML = '';
+
+
+// Leczenie po rundzie (Medyk ma bonus)
+let healAmount = 15;
+
+if (selectedCharacter === 'Medic') {
+    healAmount = 20;
+}
+
+S.player.hp = Math.min(S.player.maxHp, S.player.hp + healAmount);
+
+  updateHUD();
+
+  // --- PODZIAŁ SLUGÓW WG RZADKOŚCI ---
+ const commonSlugs = [
+  REW.addSlug,
+  REW.addArrowSlug,
+  REW.addFastSlug,
+  REW.addHealSlug,
+  REW.addSlowSlug,
+  REW.addFlashSlug,
+
+
+
+
+
+
+
+
+];
+
+
+const uncommonSlugs = [
+  REW.addShockSlug,
+  REW.addWebSlug,
+  REW.addSwiftSlug,
+  REW.addFrostSlug,
+  REW.addStichSlug,
+  REW.addBubbleSlug,
+  REW.addHerbSlug,
+  REW.addPortalSlug,
+  REW.addToxicSlug,
+  REW.addGummySlug,
+  REW.addTriSlug ,
+   REW.addGasSlug, 
+REW.addHydroSlug, 
+ REW.addVisionSlug,
+  REW.addChargeSlug,
+REW.addLifeSlug,
+];
+
+
+
+const epicSlugs = [
+    REW.addBlastSlug,
+    REW.addRhinoSlug,
+    REW.addMagnetSlug,
+    REW.addSpikeSlug,
+ REW.addShadowSlug,
+REW.addFlameSlug,
+ REW.addMineSlug,
+  // ← NOWY
+];
+const legendarySlugs = [
+  REW.addFireElemental,
+ REW.addWaterLegend,
+REW.addFloraSlug,
+];
+
+
+
+
+
+
+  // --- LOSOWANIE RZADKOŚCI: 60% common, 40% uncommon ---
+  const rarityRoll = Math.random();
+let pool, rarityColor;
+
+if (rarityRoll < 0.55) {
+    pool = commonSlugs;        // 55%
+    rarityColor = '#bbb';
+} else if (rarityRoll < 0.85) {
+    pool = uncommonSlugs;      // 30%
+    rarityColor = '#2ecc71';
+} else if (rarityRoll < 0.97) {
+    pool = epicSlugs;          // 12%
+    rarityColor = '#c0392b';
+} else {
+    pool = legendarySlugs;     // 3% LEGENDARY
+    rarityColor = '#ffcc00';   // złota ramka
+}
+
+
+
+  const randomSlug = pool[Math.floor(Math.random() * pool.length)];
+
+
+// --- ULEPSZENIA Z RZADKOŚCIAMI ---
+const commonUpgrades = [
+  REW.addSlot,
+  REW.cdMinus,
+  REW.addMaxHP,
+  REW.addSlugDmg,
+
+
+];
+const uncommonUpgrades = [
+  REW.addSlot2,
+  REW.cdMinus2,
+  REW.addMaxHP2,
+  REW.addSlugDmg2,
+REW.shockRetaliationU,
+REW.speedBoostU,
+
+];
+const epicUpgrades = [
+  REW.cdMinusEpic,
+  REW.addMaxHPEpic,
+  REW.addSlugDmgEpic,
+  REW.addSlotEpic,
+REW.shockRetaliationE,
+REW.reduceDmgWhenStill,
+REW.speedBoostE,
+REW.dashAbility,
+];
+const legendaryUpgrades = [
+    REW.addMaxHPLegend,
+    REW.addSlotLegend,
+    REW.cdMinusLegend,
+    REW.addSlugDmgLegend,
+    REW.speedBoostLegend
+];
+
+
+// Losowanie: 70% common, 30% uncommon
+function pickUpgrade() {
+    const r = Math.random();
+
+    if (r < 0.60) return commonUpgrades[Math.floor(Math.random()*commonUpgrades.length)];
+    else if (r < 0.90) return uncommonUpgrades[Math.floor(Math.random()*uncommonUpgrades.length)];
+    else if (r < 0.98) return epicUpgrades[Math.floor(Math.random()*epicUpgrades.length)];
+    else return legendaryUpgrades[Math.floor(Math.random()*legendaryUpgrades.length)];
+}
+
+
+const randomUpgrades = [
+    pickUpgrade(),
+    pickUpgrade()
+];
+
+
+
+  const opts = [randomUpgrades[0], randomSlug, randomUpgrades[1]];
+
+
+
+  // --- TWORZENIE PRZYCISKÓW ---
+  for (const opt of opts) {
+    const b = document.createElement('button');
+    b.className = 'choice';
+// jeśli to ulepszenie uncommon — zielona ramka
+if (
+    opt.title.includes('(+2)') ||
+    opt.title.includes('(-3s)') ||
+    opt.title.includes('(+15') ||
+    opt.title.includes('Mega') ||
+    opt === REW.shockRetaliationU
+  || opt === REW.speedBoostU
+    // ← DODANE
+) {
+    b.style.border = '2px solid #2ecc71';
+    b.style.background = '#2ecc7122';
+}
+
+
+    // Kolor zależny od rzadkości Sluga
+    if (opt === randomSlug) {
+      b.style.border = `2px solid ${rarityColor}`;
+      b.style.background = rarityColor + '22'; // półprzezroczyste tło
+    }
+
+    b.onclick = () => applyReward(opt.key);
+
+    let imgSrc = '';
+    let desc = '';
+// jeśli to ulepszenie EPIC — czerwona ramka
+// EPIC – czerwona ramka
+// LEGENDARY – złota ramka
+if (opt === REW.addMaxHPLegend ||
+    opt === REW.addSlotLegend ||
+    opt === REW.cdMinusLegend ||
+    opt === REW.addSlugDmgLegend ||
+    opt === REW.speedBoostLegend) {
+
+    b.style.border = '3px solid #ffcc00';
+    b.style.background = '#ffcc0033';
+}
+
+if (
+    opt === REW.cdMinusEpic ||
+    opt === REW.addMaxHPEpic ||
+    opt === REW.addSlugDmgEpic ||
+    opt === REW.addSlotEpic ||
+    opt === REW.shockRetaliationE ||
+    opt === REW.reduceDmgWhenStill ||
+    opt === REW.speedBoostE ||
+    opt === REW.dashAbility      // ← EPIC OBRAMOWANIE DLA DASHA
+) {
+    b.style.border='2px solid #c0392b';
+    b.style.background='#c0392b22';
+}
+
+
+
+
+
+    if (opt.key === 'addSlug') {
+
+
+      imgSrc = 'normalslug.png'; desc = 'NormalSlug — zbalansowany i solidny.';
+    } else if (opt.key === 'addArrowSlug') {
+      imgSrc = 'arrowslug.png'; desc = 'ArrowSlug — szybki i celny pocisk.';
+    } else if (opt.key === 'addHealSlug') {
+      imgSrc = 'healslug.png'; desc = 'HealSlug — leczy cię o 5 HP po wystrzeleniu.';
+    } else if (opt.key === 'addSlot') {
+      imgSrc = 'slot.png'; desc = 'Nowy slot na dodatkowego Sluga.';
+    } else if (opt.key === 'cdMinus') {
+      imgSrc = 'clock.png'; desc = 'Zmniejsza cooldown slugów o 2 sekundy.';
+    } else if (opt.key === 'addMaxHP') {
+      imgSrc = 'heart.png'; desc = 'Ulepsza maksymalne HP gracza o 10 punktów.';
+    } else if (opt.key === 'addFastSlug') {
+      imgSrc = 'fastslug.png'; desc = 'FastSlug — bardzo szybki, ale słaby pocisk (1 dmg, 2s cooldown).';
+    } else if (opt.key === 'addShockSlug') {
+      imgSrc = 'shockslug.png'; desc = 'ShockSlug — mocny pocisk (20 dmg) i paraliż wroga na 2s.';
+    } else if (opt.key === 'addSlugDmg') {
+      imgSrc = 'powerup.png'; desc = 'Wszystkie śluzaki zadają +5 obrażeń.';
+    } else if (opt.key === 'addSlowSlug') {
+      imgSrc = 'punpurinslug.png'; desc = 'DoggySlug — mocny pocisk (20 dmg), spowalnia gracza na 5s.';
+    }
+else if (opt.key === 'addFloraSlug') {
+    imgSrc = 'floraelemental.png';
+    desc = 'Flora Elemental — tworzy zieloną barierę blokującą pociski na 10 sekund oraz regeneruje 2 HP/s.';
+}
+
+else if (opt.key === 'addLifeSlug') {
+    imgSrc = 'lifeslug.png';
+    desc = 'LifeSlug — 10 dmg • przy trafieniu leczy gracza o 10 HP.';
+}
+
+else if (opt.key === 'dashAbility') {
+    imgSrc = 'dash.png';
+    desc = 'Pozwala wykonać DASH spacją. Przebicie do przodu co 10 sekund.';
+}
+
+else if (opt.key === 'addVisionSlug') {
+    imgSrc = 'visionslug.png';
+    desc = 'VisionSlug — 5 dmg, samonamierzający, cooldown 10 s.';
+}
+else if (opt.key === 'addChargeSlug') {
+    imgSrc = 'chargeslug.png';
+    desc = 'ChargeSlug — po wystrzeleniu skraca cooldown wszystkich innych slugów o 4 sekundy.';
+}
+
+else if (opt.key === 'addFireElemental') {
+  imgSrc = 'fireelemental.png';
+  desc = 'Fire Elemental — LEGENDARNA broń ognia! Ogromny ognisty ślad + buff dla slugów ognia.';
+}
+else if (opt.key === 'speedBoostU') {
+  imgSrc = 'szybkoscboost.png';
+  desc = '+10% szybkości poruszania się.';
+}
+else if (opt.key === 'speedBoostE') {
+  imgSrc = 'szybkoscboost.png';
+  desc = 'EPIC: +20% szybkości poruszania się!';
+}
+// --- LEGENDARY UPGRADES (te same ikonki co wersje słabsze) ---
+
+else if (opt.key === 'addMaxHPLegend') {
+    imgSrc = 'heart.png';
+    desc = 'LEGENDA: +50 maksymalnego HP!';
+}
+
+else if (opt.key === 'addSlotLegend') {
+    imgSrc = 'slot.png';
+    desc = 'LEGENDA: +4 sloty na śluzaki!';
+}
+
+else if (opt.key === 'cdMinusLegend') {
+    imgSrc = 'clock.png';
+    desc = 'LEGENDA: cooldown wszystkich slugów krótszy o 8 sekund!';
+}
+
+else if (opt.key === 'addSlugDmgLegend') {
+    imgSrc = 'powerup.png';
+    desc = 'LEGENDA: wszystkie śluzaki zadają +20 dmg!';
+}
+
+else if (opt.key === 'speedBoostLegend') {
+    imgSrc = 'szybkoscboost.png';
+    desc = 'LEGENDA: +30% szybkości poruszania!';
+}
+
+
+else if (opt.key === 'addHydroSlug') {
+  imgSrc = 'hydroslug.png';
+  desc = 'HydroSlug — usuwa każdy ognisty ślad (twój i wroga) w swoim pobliżu.';
+}
+
+else if (opt.key === 'addTriSlug') {
+    imgSrc = 'trislug.png';
+    desc = 'TriSlug — 2 dmg • 3 szybkie strzały • po wystrzeleniu trzech cooldown 20s.';
+}
+else if (opt.key === 'addGasSlug') {
+  imgSrc = 'gasslug.png';
+  desc = 'GasSlug — 10 dmg, po trafieniu tworzy chmurę toksyczną (3 dmg/s przez 6 s).';
+}
+
+else if (opt.key === 'addFlameSlug') {
+  imgSrc = 'flameslug.png';
+  desc = 'FlameSlug — 35 dmg, zostawia ognisty ślad który zadaje 2 dmg/s przez 10 s.';
+}
+else if (opt.key === 'addWaterLegend') {
+  imgSrc = 'waterelemental.png';
+  desc = 'Water Elemental — po wystrzeleniu tworzy 3 fale wodne zadające 10 dmg i odpychające wrogów!';
+}
+
+else if (opt.key === 'addToxicSlug') {
+  imgSrc = 'toxicslug.png';
+  desc = 'ToxicSlug — zadaje 1 dmg i zatruwa wroga: 1 dmg/s przez 10 sekund.';
+}
+
+else if (opt.key === 'reduceDmgWhenStill') {
+  imgSrc = 'defensetotem.png';  // Twoja ikonka
+  desc = 'Gdy stoisz w miejscu, otrzymujesz tylko 75% obrażeń. Efekt nie stackuje się.';
+}
+
+else if (opt.key === 'addMagnetSlug') {
+  imgSrc = 'magnetslug.png';
+  desc = 'MagnetSlug — ograniczony zasięg lotu, po zakończeniu przyciąga wrogów.';
+}
+else if (opt.key === 'addFlashSlug') {
+  imgSrc = 'flashslug.png';
+  desc = 'FlashSlug — 20 dmg • 15s cooldown • po wystrzeleniu ekran robi się biały na 3 sekundy.';
+}
+else if (opt.key === 'addMineSlug') {
+    imgSrc = 'mineslug.png';
+    desc = 'MineSlug — podczas lotu zostawia miny, które wybuchają po wejściu wroga.';
+}
+
+else if (opt.key === 'addShadowSlug') {
+  imgSrc = 'shadowslug.png';
+  desc = 'ShadowSlug — 5 dmg, 40s cooldown, po wystrzale gracz jest przezroczysty przez 3 sekundy (pociski go nie ranią).';
+}
+
+else if (opt.key === 'addHerbSlug') {
+  imgSrc = 'herbslug.png';
+  desc = 'HerbSlug — regeneruje 1 HP co 2 sekundy przez 30 sekund.';
+}
+
+else if (opt.key === 'addRhinoSlug') {
+  imgSrc = 'rhinoslug.png';
+  desc = 'RhinoSlug (EPIC) — potężny slug, który odbija wrogie pociski i zadaje 30 dmg.';
+}
+else if (opt.key === 'addSpikeSlug') {
+  imgSrc = 'spikeslug.png';
+  desc = 'SpikeSlug — 25 dmg, a na końcu toru lub przy trafieniu wystrzeliwuje fioletowe kolce.';
+}
+
+else if (opt.key === 'addPortalSlug') {
+  imgSrc = 'portalslug.png';
+  desc = 'PortalSlug — teleportuje cię w miejsce zakończenia lotu lub trafienia.';
+}
+
+else if (opt.key === 'shockRetaliationU') {
+  imgSrc = 'piorun.png';
+  desc = '5% szans na sparaliżowanie wroga, gdy cię trafi.';
+}
+else if (opt.key === 'shockRetaliationE') {
+  imgSrc = 'piorun.png';
+  desc = '10% szans na sparaliżowanie wroga, gdy cię trafi.';
+}
+
+else if (opt.key === 'addBlastSlug') {
+  imgSrc = 'blastslug.png';
+  desc = 'BlastSlug (EPIC) — 35 dmg, po trafieniu wybuch AOE (130 px).';
+}
+else if (opt.key === 'addBubbleSlug') {
+  imgSrc = 'bubbleslug.png';
+  desc = 'BubbleSlug — defensywny slug, który niszczy wrogie pociski, których dotknie.';
+}
+
+else if (opt.key === 'addSlotEpic') {
+  imgSrc = 'slot.png';
+  desc = 'Epickie ulepszenie — +3 sloty!';
+}
+else if (opt.key === 'cdMinusEpic') {
+  imgSrc = 'clock.png';
+  desc = 'Epickie ulepszenie — cooldown -5s!';
+}
+else if (opt.key === 'addMaxHPEpic') {
+  imgSrc = 'heart.png';
+  desc = 'Epickie ulepszenie — +25 HP!';
+}
+else if (opt.key === 'addSlugDmgEpic') {
+  imgSrc = 'powerup.png';
+  desc = 'Epickie ulepszenie — +12 dmg!';
+}
+
+else if (opt.key === 'addWebSlug') {
+  imgSrc = 'webslug.png';
+  desc = 'WebSlug — strzela siecią (20 dmg), spowalnia wroga o 50% na 10s.';
+}
+else if (opt.key === 'addFrostSlug') {
+  imgSrc = 'frostslug.png';
+  desc = 'FrostSlug — tworzy lodową ścianę po 0.5 s, która blokuje pociski i wrogów przez 10 s (20 dmg, 30 s cooldown).';
+}
+else if (opt.key === 'addStichSlug') {
+  imgSrc = 'stichslug.png';
+  desc = 'CatSlug — zadaje 30 dmg, szybki (8), cooldown 15 s.';
+}
+else if (opt.key === 'addGummySlug') {
+    imgSrc = 'gummyslug.png';
+    desc = 'GummySlug — 20 dmg, po trafieniu odbija się dalej zamiast znikać.';
+}
+
+else if (opt.key === 'addSwiftSlug') {
+  imgSrc = 'swiftslug.png';
+  desc = 'SwiftSlug — po wystrzeleniu zwiększa prędkość gracza o 50% na 7 s (15 dmg, 20 s cooldown).';
+}
+// --- aliasy dla wersji UNCOMMON (te same ikonki, inne opisy) ---
+else if (opt.key === 'addSlot2') {
+  imgSrc = 'slot.png';
+  desc = 'Rzadkie ulepszenie — +2 sloty!';
+}
+else if (opt.key === 'cdMinus2') {
+  imgSrc = 'clock.png';
+  desc = 'Rzadkie ulepszenie — cooldown skrócony o 3 sekundy!';
+}
+else if (opt.key === 'addMaxHP2') {
+  imgSrc = 'heart.png';
+  desc = 'Rzadkie ulepszenie — +15 maksymalnego HP!';
+}
+else if (opt.key === 'addSlugDmg2') {
+  imgSrc = 'powerup.png';
+  desc = 'Rzadkie ulepszenie — wszystkie śluzaki +7 dmg!';
+}
+
+
+
+
+    b.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;justify-content:center;">
+        <img src="${imgSrc}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:8px;">
+        <div style="text-align:left;">
+          <strong>${opt.title}</strong><br>
+          <small style="opacity:0.85;">${desc}</small>
+        </div>
+      </div>`;
+
+    ui.rewardChoices.appendChild(b);
+  }
+
+  ui.rewards.classList.add('show');
+}
+function applyReward(key){
+if (key === 'addBlastSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'Blast', cd:0, cdMax:18 }; // epicki cooldown
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addFloraSlug') {
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML = '';
+
+    for (let i = 0; i < S.maxSlots; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+        btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+        btn.onclick = () => {
+            if (i >= S.slots) return;
+
+            S.inventory[i] = { 
+                type:'Flora',
+                cd:0,
+                cdMax:40
+            };
+
+            ui.slotChoose.classList.remove('show');
+            renderSlots();
+            nextWave();
+        };
+
+        ui.slotList.appendChild(btn);
+    }
+
+    ui.slotChoose.classList.add('show');
+    return;
+}
+
+if (key === 'speedBoostU') {
+    S.player.speed *= 1.10;
+    ui.rewards.classList.remove('show');
+    nextWave();
+    return;
+}
+if (key === 'addLifeSlug') {
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML = '';
+
+    for (let i = 0; i < S.maxSlots; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+        btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+        btn.onclick = () => {
+            if (i >= S.slots) return;
+
+            S.inventory[i] = { 
+                type:'Life',
+                cd:0,
+                cdMax:12   // cooldown możesz zmienić :)
+            };
+
+            ui.slotChoose.classList.remove('show');
+            renderSlots();
+            nextWave();
+        };
+
+        ui.slotList.appendChild(btn);
+    }
+
+    ui.slotChoose.classList.add('show');
+    return;
+}
+
+if (key === 'dashAbility') {
+
+    // jeśli już masz dash, nie dodawaj drugi raz
+    if (S.hasDash) {
+        ui.rewards.classList.remove('show');
+        nextWave();
+        return;
+    }
+
+    S.hasDash = true;    // zapamiętaj że gracz ma dash
+
+    S.dashReady = true;
+    S.dashCooldownMax = 10;
+
+    ui.rewards.classList.remove('show');
+    nextWave();
+    return;
+}
+if (key === 'addMineSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+
+      S.inventory[i] = { 
+        type:'Mine',
+        cd:0,
+        cdMax:10
+      };
+
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+
+if (key === 'addChargeSlug') {
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML = '';
+
+    for (let i = 0; i < S.maxSlots; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+        btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+        btn.onclick = () => {
+            if (i >= S.slots) return;
+
+            S.inventory[i] = { 
+                type:'Charge',
+                cd:0,
+                cdMax:12  // ustaw cooldown ChargeSluga 
+            };
+
+            ui.slotChoose.classList.remove('show');
+            renderSlots();
+            nextWave();
+        };
+
+        ui.slotList.appendChild(btn);
+    }
+
+    ui.slotChoose.classList.add('show');
+    return;
+}
+
+if (key === 'speedBoostE') {
+    S.player.speed *= 1.20;
+    ui.rewards.classList.remove('show');
+    nextWave();
+    return;
+}
+if (key === 'addVisionSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+      const btn = document.createElement('button');
+      btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+      btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+      btn.onclick = () => {
+          if (i >= S.slots) return;
+
+          S.inventory[i] = { 
+              type:'Vision',
+              cd:0,
+              cdMax:10   // cooldown 10s
+          };
+
+          ui.slotChoose.classList.remove('show');
+          renderSlots();
+          nextWave();
+      };
+
+      ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addMaxHPLegend') {
+    S.player.maxHp += 50;
+    ui.rewards.classList.remove('show');
+    nextWave();
+    return;
+}
+
+if (key === 'addSlotLegend') {
+    S.slots = Math.min(S.slots + 4, S.maxSlots);
+    ui.rewards.classList.remove('show');
+    renderSlots();
+    nextWave();
+    return;
+}
+
+if (key === 'cdMinusLegend') {
+    for (const it of S.inventory) {
+        if (it) {
+            it.cdMax = Math.max(CFG.cdMin, (it.cdMax || 10) - 8);
+            it.cd = Math.min(it.cd, it.cdMax);
+        }
+    }
+    ui.rewards.classList.remove('show');
+    updateSlotCooldownOverlays();
+    nextWave();
+    return;
+}
+
+if (key === 'addSlugDmgLegend') {
+    S.slugBonus += 20;
+    ui.rewards.classList.remove('show');
+    nextWave();
+    return;
+}
+
+if (key === 'speedBoostLegend') {
+    S.player.speed *= 1.30;
+    ui.rewards.classList.remove('show');
+    nextWave();
+    return;
+}
+
+if (key === 'addWaterLegend') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+
+      S.inventory[i] = { type:'WaterLegend', cd:0, cdMax:28 };
+
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+
+if (key === 'addFlameSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+      const btn = document.createElement('button');
+      btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+      btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+      btn.onclick = () => {
+          if (i >= S.slots) return;
+          S.inventory[i] = { type:'Flame', cd:0, cdMax:25 };
+          ui.slotChoose.classList.remove('show');
+          renderSlots();
+          nextWave();
+      };
+
+      ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addHydroSlug') {
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML = '';
+
+    for (let i = 0; i < S.maxSlots; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+        btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+        btn.onclick = () => {
+            if (i >= S.slots) return;
+
+            S.inventory[i] = { 
+                type:'Hydro',
+                cd:0,
+                cdMax:10
+            };
+
+            ui.slotChoose.classList.remove('show');
+            renderSlots();
+            nextWave();
+        };
+
+        ui.slotList.appendChild(btn);
+    }
+
+    ui.slotChoose.classList.add('show');
+    return;
+}
+
+if (key === 'addFireElemental') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'FireElemental', cd:0, cdMax:30 };
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addGasSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+        if (i >= S.slots) return;
+        S.inventory[i] = { type:'Gas', cd:0, cdMax:20 };
+        ui.slotChoose.classList.remove('show');
+        renderSlots();
+        nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addToxicSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+
+      S.inventory[i] = { 
+        type:'Toxic',
+        cd:0,
+        cdMax:10   // 10s cooldown
+      };
+
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addTriSlug') {
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML = '';
+
+    for (let i = 0; i < S.maxSlots; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+        btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+        btn.onclick = () => {
+            if (i >= S.slots) return;
+
+            // TriSlug — własna logika
+            S.inventory[i] = { 
+                type: 'Tri',
+                cd: 0,
+                cdMax: 20,
+                shots: 3,       // liczba dostępnych strzałów
+                maxShots: 3
+            };
+
+            ui.slotChoose.classList.remove('show');
+            renderSlots();
+            nextWave();
+        };
+
+        ui.slotList.appendChild(btn);
+    }
+
+    ui.slotChoose.classList.add('show');
+    return;
+}
+
+if (key === 'addShadowSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+
+      S.inventory[i] = { 
+        type:'Shadow',
+        cd:0,
+        cdMax:40
+      };
+
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'reduceDmgWhenStill') {
+  S.reduceDmgWhenStill = true;     // jednorazowy efekt, bez stackowania
+  ui.rewards.classList.remove('show');
+  nextWave();
+  return;
+}
+
+if (key === 'addSpikeSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'Spike', cd:0, cdMax:18 }; 
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addFlashSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'Flash', cd:0, cdMax:15 };
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addPortalSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+
+      S.inventory[i] = { 
+        type:'Portal',
+        cd:0,
+        cdMax:15
+      };
+
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addSlotEpic') {
+  S.slots = Math.min(S.slots + 3, S.maxSlots);
+  ui.rewards.classList.remove('show');
+  renderSlots(); nextWave();
+  return;
+}
+if (key === 'addMagnetSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'Magnet', cd:0, cdMax:20 }; 
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'shockRetaliationU') {
+  S.shockRetaliation += 0.05;     // +5%
+  ui.rewards.classList.remove('show');
+  nextWave();
+  return;
+}
+if (key === 'addHerbSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+
+      S.inventory[i] = { 
+        type:'Herb',
+        cd:0,
+        cdMax:60  // cooldown 60s
+      };
+
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addGummySlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'Gummy', cd:0, cdMax:12 }; // cooldown 12s
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addRhinoSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type: 'Rhino', cd: 0, cdMax: 16 }; // cooldown epicki
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+
+    ui.slotList.appendChild(btn);
+  }
+
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'shockRetaliationE') {
+  S.shockRetaliation += 0.10;     // +10%
+  ui.rewards.classList.remove('show');
+  nextWave();
+  return;
+}
+
+if (key === 'cdMinusEpic') {
+  for (const it of S.inventory) {
+    if (it) {
+      it.cdMax = Math.max(CFG.cdMin, (it.cdMax || 10) - 5);
+      it.cd = Math.min(it.cd, it.cdMax);
+    }
+  }
+  ui.rewards.classList.remove('show');
+  updateSlotCooldownOverlays(); nextWave();
+  return;
+}
+if (key === 'addMaxHPEpic') {
+  S.player.maxHp += 25;
+  ui.rewards.classList.remove('show');
+  nextWave(); return;
+}
+if (key === 'addSlugDmgEpic') {
+  S.slugBonus += 12;
+  ui.rewards.classList.remove('show');
+  nextWave(); return;
+}
+if (key === 'addBubbleSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type:'Bubble', cd:0, cdMax:14 }; // np. 14s cd
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if(key==='addFastSlug'){
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML='';
+  for(let i=0;i<S.maxSlots;i++){
+    const btn=document.createElement('button');
+    btn.className='slotbtn'+(i>=S.slots?' locked':'');
+    btn.textContent='Slot '+(((i+1)%10)||10);
+    btn.onclick=()=>{
+      if(i>=S.slots) return;
+      S.inventory[i] = { type:'Fast', cd:0, cdMax:3.5 }; // cooldown 2 sekundy
+      ui.slotChoose.classList.remove('show'); renderSlots(); nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addSwiftSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type: 'Swift', cd: 0, cdMax: 20 };
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+
+
+}
+if (key === 'addStichSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type: 'Stich', cd: 0, cdMax: 15 };
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+if (key === 'addSlot2') {
+  S.slots = Math.min(S.slots + 2, S.maxSlots);
+  ui.rewards.classList.remove('show');
+  renderSlots();
+  nextWave();
+  return;
+}
+if (key === 'addFrostSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type: 'Frost', cd: 0, cdMax: 30 };
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+
+if (key === 'cdMinus2') {
+  for (const it of S.inventory) {
+    if (it) {
+      it.cdMax = Math.max(CFG.cdMin, (it.cdMax || 10) - 3);
+      it.cd = Math.min(it.cd, it.cdMax);
+    }
+  }
+  ui.rewards.classList.remove('show');
+  updateSlotCooldownOverlays();
+  nextWave();
+  return;
+}
+
+if (key === 'addMaxHP2') {
+  S.player.maxHp += 15;
+  ui.rewards.classList.remove('show');
+  nextWave();
+  return;
+}
+
+if (key === 'addSlugDmg2') {
+  S.slugBonus += 7;
+  ui.rewards.classList.remove('show');
+  nextWave();
+  return;
+}
+
+if (key === 'addShockSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      // cooldown default - jeśli slot miał wcześniej cdMax, zachowaj go
+      const oldCdMax = S.inventory[i]?.cdMax ?? 10;
+      // Shock: 20 dmg, cooldown np. 8s (możesz zmienić)
+      S.inventory[i] = { type:'Shock', cd:0, cdMax:8 };
+      ui.slotChoose.classList.remove('show'); renderSlots(); nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addSlowSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type: 'Slow', cd: 0, cdMax: 5 }; // cooldown 5s
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+if (key === 'addWebSlug') {
+  ui.rewards.classList.remove('show');
+  ui.slotList.innerHTML = '';
+  for (let i = 0; i < S.maxSlots; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'slotbtn' + (i >= S.slots ? ' locked' : '');
+    btn.textContent = 'Slot ' + (((i + 1) % 10) || 10);
+    btn.onclick = () => {
+      if (i >= S.slots) return;
+      S.inventory[i] = { type: 'Web', cd: 0, cdMax: 15 }; // cooldown 15s
+      ui.slotChoose.classList.remove('show');
+      renderSlots();
+      nextWave();
+    };
+    ui.slotList.appendChild(btn);
+  }
+  ui.slotChoose.classList.add('show');
+  return;
+}
+
+  if(key==='addArrowSlug'){
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML='';
+    for(let i=0;i<S.maxSlots;i++){
+      const btn=document.createElement('button');
+      btn.className='slotbtn'+(i>=S.slots?' locked':'');
+      btn.textContent='Slot '+(((i+1)%10)||10);
+      btn.onclick=()=>{
+        if(i>=S.slots) return;
+        S.inventory[i] = { type:'Arrow', cd:0, cdMax:7 };
+        ui.slotChoose.classList.remove('show'); renderSlots(); nextWave();
+      };
+      ui.slotList.appendChild(btn);
+    }
+    ui.slotChoose.classList.add('show');
+    return;
+  }
+  if(key==='addHealSlug'){
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML='';
+    for(let i=0;i<S.maxSlots;i++){
+      const btn=document.createElement('button');
+      btn.className='slotbtn'+(i>=S.slots?' locked':'');
+      btn.textContent='Slot '+(((i+1)%10)||10);
+      btn.onclick=()=>{
+        if(i>=S.slots) return;
+        S.inventory[i] = { type:'Heal', cd:0, cdMax:15 };
+        ui.slotChoose.classList.remove('show'); renderSlots(); nextWave();
+      };
+      ui.slotList.appendChild(btn);
+    }
+    ui.slotChoose.classList.add('show');
+    return;
+  }
+  if (key === 'addMaxHP') {
+    S.player.maxHp += 10;
+    ui.rewards.classList.remove('show');
+    nextWave(); return;
+  }
+if (key === 'addSlugDmg') {
+  S.slugBonus += 5; // globalne wzmocnienie dla wszystkich śluzaków
+  ui.rewards.classList.remove('show');
+  nextWave();
+  return;
+}
+
+
+  if(key==='addSlug'){
+    ui.rewards.classList.remove('show');
+    ui.slotList.innerHTML='';
+    for(let i=0;i<S.maxSlots;i++){
+      const btn=document.createElement('button'); btn.className='slotbtn'+(i>=S.slots?' locked':'');
+      btn.textContent='Slot '+(((i+1)%10)||10);
+      btn.onclick=()=>{
+        if(i>=S.slots) return;
+        const oldCdMax = S.inventory[i]?.cdMax ?? 10;
+        S.inventory[i] = { type:'Normal', cd:0, cdMax: oldCdMax };
+        ui.slotChoose.classList.remove('show'); renderSlots(); nextWave();
+      };
+      ui.slotList.appendChild(btn);
+    }
+    ui.slotChoose.classList.add('show');
+    return;
+  }
+  if(key==='addSlot'){
+    if(S.slots < S.maxSlots) S.slots += 1;
+    ui.rewards.classList.remove('show');
+    renderSlots(); nextWave(); return;
+  }
+  if(key==='cdMinus'){
+    for(const it of S.inventory){ if(it){ it.cdMax = Math.max(CFG.cdMin, (it.cdMax||10)-2); it.cd = Math.min(it.cd, it.cdMax); } }
+    ui.rewards.classList.remove('show');
+    updateSlotCooldownOverlays();
+    nextWave(); return;
+  }
+}
+
+function nextWave(){
+  const next = S.level + 1;
+  if (next > 20) { endGame(true); return; }  // koniec dopiero po 15
+  startWave(next);
+}
+
+
+
+// Helpers
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+function circleHit(ax,ay,ar, bx,by,br){ const dx=ax-bx, dy=ay-by; return (dx*dx+dy*dy) <= (ar+br)*(ar+br); }
+
+function endGame(win){
+  S.running=false; S.gameOver=true; S.won=win;
+  ui.endMsg.textContent = win? '🏆 Wygrałeś grę!' : 'Przegrana';
+  ui.end.classList.add('show');
+}
+function startWithShockCharacter(){
+  currentPlayerImg = new Image();
+  currentPlayerImg.src = 'shocker.png'; // ← nowy wygląd postaci
+
+  S.player = { 
+    x: CFG.world.w/2, 
+    y: CFG.world.h/2, 
+    r: CFG.player.r, 
+    hp: CFG.player.hp, 
+    maxHp: CFG.player.hp, 
+    speed: CFG.player.speed 
+  };
+  S.inventory = new Array(S.maxSlots).fill(null);
+  S.inventory[0] = { type:'Shock', cd:0, cdMax:8 };
+  S.slots = 2;
+  S.activeSlot = 0;
+  S.slugPenalty = 5; // zmniejszenie dmg dla innych slugów
+  renderSlots();
+  updateHUD();
+}
+function createIceWall(x, y, duration = 10, ownerId = null) {
+  if (!S.iceTrail) S.iceTrail = [];
+
+  S.iceTrail.push({
+    x,
+    y,
+    r: 25,
+    life: duration,
+    ownerId // kto stworzył ten lód
+  });
+}
+function startWithFourSlotHero(){
+  currentPlayerImg = new Image();
+  currentPlayerImg.src = 'handlarz.png'; // obrazek twojej postaci
+
+  S.player = {
+    x: CFG.world.w/2,
+    y: CFG.world.h/2,
+    r: CFG.player.r,
+    hp: 80,
+    maxHp: 80,
+    speed: CFG.player.speed,
+  };
+
+  S.inventory = new Array(S.maxSlots).fill(null);
+
+  // startowe slugi
+  S.inventory[0] = { type:'Normal', cd:0, cdMax:10 };
+  S.inventory[1] = { type:'Fast', cd:0, cdMax:3.5 };
+
+  // bohater ma 4 sloty od startu
+  S.slots = 4;
+
+  S.activeSlot = 0;
+
+  renderSlots();
+  updateHUD();
+}
+function startWithMedicCharacter() {
+  currentPlayerImg = new Image();
+  currentPlayerImg.src = 'medyk.png'; // obrazek medyka
+
+  S.player = {
+    x: CFG.world.w / 2,
+    y: CFG.world.h / 2,
+    r: CFG.player.r,
+    hp: 90,
+    maxHp: 90,
+    speed: CFG.player.speed
+  };
+
+  S.inventory = new Array(S.maxSlots).fill(null);
+
+  // startowe slugi: HealSlug x2
+  S.inventory[0] = { type: 'Heal', cd: 0, cdMax: 15 };
+  S.inventory[1] = { type: 'Heal', cd: 0, cdMax: 15 };
+
+  S.slots = 2;
+  S.activeSlot = 0;
+
+  renderSlots();
+  updateHUD();
+}
+function flashWhite(seconds = 3) {
+  flashScreen.style.opacity = 1;
+  setTimeout(() => flashScreen.style.opacity = 0, seconds * 1000);
+}
+function createFireTrail(x, y, duration = 10) {
+  S.fireTrail.push({
+    x,
+    y,
+    r: 28,
+    life: duration,
+    tick: 1   // co 1s zada 2 dmg
+  });
+}
+function createGasCloud(x, y, duration = 6) {
+  S.gasClouds.push({
+    x,
+    y,
+    r: 90,          // promień chmury
+    life: duration, // ile sekund trwa
+    tick: 1         // co 1s zada dmg
+  });
+}
+function createFireElementalTrail(x, y, duration = 10) {
+  S.fireElementalTrail.push({
+    x,
+    y,
+    r: 70,      // OGROMNY ogień
+    life: duration,
+    tick: 0.5   // dmg co 0.5s
+  });
+}
+const fireSlugs = ['Flame','Swift','Blast','Stich','Flash','Mine'];
+const waterSlugs = ['Hydro','Frost','Bubble','Gummy'];
+
+function startWithFlashHero() {
+  currentPlayerImg = new Image();
+  currentPlayerImg.src = 'Oświetlacz.png';
+
+  S.player = {
+    x: CFG.world.w / 2,
+    y: CFG.world.h / 2,
+    r: CFG.player.r,
+    hp: 100,
+    maxHp: 100,
+    speed: CFG.player.speed
+  };
+
+  S.inventory = new Array(S.maxSlots).fill(null);
+
+  // 2× FlashSlug
+  S.inventory[0] = { type: 'Flash', cd: 0, cdMax: 15 };
+  S.inventory[1] = { type: 'Flash', cd: 0, cdMax: 15 };
+
+  S.slots = 2;
+  S.activeSlot = 0;
+
+  // wszystkie inne slugi mają -3 dmg
+  S.slugPenalty = 3;
+
+  // skrócenie efektu FlashSluga
+  S.flashShorter = true;
+
+  renderSlots();
+  updateHUD();
+}
+
+function createWaterWave(x, y, dmg, index = 0){
+    const colors = [
+        { r:80, g:180, b:255 },
+        { r:60, g:150, b:230 },
+        { r:40, g:120, b:200 }
+    ];
+
+    const c = colors[Math.min(index, 2)];
+
+const wave = {
+    x, y,
+    r: 80,   // NOWE: fala od razu jest duża → bije wszystkich w zasięgu
+
+    maxR: 520,
+    speed: 450,
+    life: 3.0,
+    dmg,
+    color: c,
+
+    index,           // ← DODANE
+    hitEnemies: []
+};
+
+
+    if (!S.waterWaves) S.waterWaves = [];
+    S.waterWaves.push(wave);
+}
+
+
+
+
+
+
+
+</script>
+</body>
+</html>
